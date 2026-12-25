@@ -133,6 +133,3 @@ ZeroPort is under active development. Installer compatibility and platform-speci
 
 Unsigned builds may display operating system security warnings.
 
-## Repository
-
-[ZeroPort on GitHub](https://github.com/maanvendersingh89/zeroport)
