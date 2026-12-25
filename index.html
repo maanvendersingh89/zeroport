@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZeroPort</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #111827;
+      --border: #1f2937;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 1.75rem 1.25rem 3.5rem;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      margin-bottom: 1.25rem;
+    }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 0.2rem; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.25rem;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      margin-bottom: 1.25rem;
+    }
+    .grid .card { margin-bottom: 0; }
+    .card-title {
+      font-size: 1rem;
+      font-weight: 600;
+      margin: 0 0 0.75rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: rgba(16, 185, 129, 0.14);
+      color: var(--green);
+    }
+    .badge.off {
+      background: rgba(239, 68, 68, 0.14);
+      color: var(--red);
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .row {
+      display: flex;
+      gap: 0.55rem;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 0.35rem;
+    }
+    input[type="text"], input[type="number"], select {
+      width: 100%;
+      padding: 0.6rem 0.75rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      font-size: 0.92rem;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: #1f2937;
+      color: var(--text);
+      padding: 0.48rem 0.85rem;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 500;
+    }
+    button:hover { background: #374151; }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.primary:hover { background: var(--accent-hover); }
+    button.danger {
+      background: rgba(239, 68, 68, 0.12);
+      border-color: rgba(239, 68, 68, 0.35);
+      color: #fca5a5;
+    }
+    button.danger:hover { background: rgba(239, 68, 68, 0.25); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.7rem 0.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 500; font-size: 0.8rem; text-transform: uppercase; }
+    code {
+      background: #0f172a;
+      padding: 0.15rem 0.45rem;
+      border-radius: 6px;
+      font-size: 0.84rem;
+      color: #93c5fd;
+    }
+    a { color: #60a5fa; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .alert {
+      padding: 0.8rem 1rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+      font-size: 0.88rem;
+      display: none;
+    }
+    .alert.show { display: block; }
+    .alert.ok { background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.4); color: #a7f3d0; }
+    .alert.warn { background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.4); color: #fde68a; }
+    .alert.err { background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.4); color: #fecaca; }
+    pre {
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.85rem;
+      font-size: 0.78rem;
+      color: #cbd5e1;
+      overflow-x: auto;
+      max-height: 240px;
+      margin: 0.75rem 0 0;
+    }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+      font-size: 0.9rem;
+    }
+    .table-wrap { overflow-x: auto; }
+    button {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    @media (max-width: 640px) {
+      .container { padding: 1rem 0.75rem 2.5rem; }
+      .grid, .form-grid { grid-template-columns: 1fr; }
+      .subtitle { display: none; }
+      .btn-label { display: none; }
+      button { padding: 0.48rem 0.65rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div style="display:flex;align-items:center;gap:0.75rem;">
+        <img src="assets/zeroport-40.png" alt="ZeroPort" width="40" height="40" style="border-radius:10px;" />
+        <div>
+          <h1>ZeroPort</h1>
+          <div class="subtitle">Zero-open-port local hosting via Caddy + Cloudflare Tunnel (no admin required)</div>
+        </div>
+      </div>
+      <button onclick="loadState()" title="Refresh"><span class="btn-icon">↻</span><span class="btn-label">Refresh</span></button>
+    </header>
+
+    <div id="alert" class="alert"></div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="card-title">
+          <span>Caddy Web Server</span>
+          <span id="caddy-badge" class="badge off"><span class="dot"></span>Checking</span>
+        </div>
+        <div id="caddy-version" style="font-size:0.8rem;color:var(--muted);margin-bottom:0.65rem;">Checking binary...</div>
+        <div class="row">
+          <button id="caddy-install-btn" onclick="installPkg('caddy')" title="Install"><span class="btn-icon">⬇</span><span class="btn-label">Install</span></button>
+          <button onclick="svcAction('caddy','restart')" title="Restart"><span class="btn-icon">↻</span><span class="btn-label">Restart</span></button>
+          <button onclick="svcAction('caddy','stop')" title="Stop"><span class="btn-icon">⏹</span><span class="btn-label">Stop</span></button>
+          <button onclick="viewLogs('caddy')" title="Logs"><span class="btn-icon">📄</span><span class="btn-label">Logs</span></button>
+          <button id="caddy-remove-btn" class="danger" onclick="removePkg('caddy')" title="Remove"><span class="btn-icon">🗑</span><span class="btn-label">Remove</span></button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Cloudflare Tunnel</span>
+          <span id="cf-badge" class="badge off"><span class="dot"></span>Checking</span>
+        </div>
+        <div id="cf-version" style="font-size:0.8rem;color:var(--muted);margin-bottom:0.65rem;">Checking binary...</div>
+        <div class="row">
+          <button id="cf-install-btn" onclick="installPkg('cloudflared')" title="Install"><span class="btn-icon">⬇</span><span class="btn-label">Install</span></button>
+          <button onclick="svcAction('cloudflared','restart')" title="Restart"><span class="btn-icon">↻</span><span class="btn-label">Restart</span></button>
+          <button onclick="svcAction('cloudflared','stop')" title="Stop"><span class="btn-icon">⏹</span><span class="btn-label">Stop</span></button>
+          <button onclick="viewLogs('cloudflared')" title="Logs"><span class="btn-icon">📄</span><span class="btn-label">Logs</span></button>
+          <button id="cf-remove-btn" class="danger" onclick="removePkg('cloudflared')" title="Remove"><span class="btn-icon">🗑</span><span class="btn-label">Remove</span></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top: 1.25rem;">
+      <div class="card-title">
+        <span>Tunnel Connection &amp; CNAME Target</span>
+        <div class="row">
+          <button id="tunnel-setup-btn" class="primary" onclick="setupTunnel()" style="display:none;" title="Login &amp; Setup Tunnel"><span class="btn-icon">🔑</span><span class="btn-label">Login &amp; Setup Tunnel</span></button>
+          <button onclick="copyCname()" title="Copy Target"><span class="btn-icon">📋</span><span class="btn-label">Copy Target</span></button>
+        </div>
+      </div>
+      <div style="font-size:0.88rem;color:var(--muted);">
+        Point any domain's proxied <code>CNAME</code> record in Cloudflare DNS to:
+        <code id="cname-target">loading...</code>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>Add Domain</span></div>
+      <form id="add-form" onsubmit="submitDomain(event)">
+        <div class="form-grid">
+          <div>
+            <label for="hostname">Domain Name</label>
+            <input id="hostname" type="text" placeholder="example.com" required />
+          </div>
+          <div>
+            <label for="mode">Target Type</label>
+            <select id="mode" onchange="toggleMode()">
+              <option value="static">Static Website Folder (auto-port)</option>
+              <option value="port">Local App Port (Node / Python / Docker)</option>
+            </select>
+          </div>
+          <div id="folder-wrap">
+            <label for="folder">Folder Path (optional, defaults to ~/Sites/&lt;domain&gt;)</label>
+            <input id="folder" type="text" placeholder="~/Sites/mysite" />
+          </div>
+          <div id="port-wrap" style="display:none;">
+            <label for="port">Local Port (e.g. 3000, 8000)</label>
+            <input id="port" type="number" min="1" max="65535" placeholder="3000" />
+          </div>
+        </div>
+        <div class="checkbox-row">
+          <input id="include-www" type="checkbox" checked />
+          <label for="include-www" style="margin:0;color:var(--text);">Also route <code>www.</code> subdomain</label>
+        </div>
+        <button id="submit-btn" class="primary" type="submit">Add Domain &amp; Route Tunnel</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>Configured Domains</span></div>
+      <table>
+        <thead>
+          <tr>
+            <th>Domain</th>
+            <th>Mode</th>
+            <th>Local Target</th>
+            <th>Folder</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="domains-body">
+          <tr><td colspan="5" style="color:var(--muted);">Loading...</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div id="dns-card" class="card" style="display:none;">
+      <div class="card-title">
+        <span id="dns-title">Cloudflare DNS Record</span>
+        <button onclick="document.getElementById('dns-card').style.display='none'">Close</button>
+      </div>
+      <div id="dns-body" style="font-size:0.9rem;"></div>
+    </div>
+
+    <div id="logs-card" class="card" style="display:none;">
+      <div class="card-title">
+        <span id="logs-title">Logs</span>
+        <button onclick="document.getElementById('logs-card').style.display='none'">Close</button>
+      </div>
+      <pre id="logs-pre"></pre>
+    </div>
+  </div>
+
+  <script>
+    let currentCname = "";
+
+    function showAlert(type, html) {
+      const el = document.getElementById("alert");
+      el.className = "alert show " + type;
+      el.innerHTML = html;
+      if (type === "err") {
+        const btn = document.createElement("button");
+        btn.textContent = "Copy Error";
+        btn.style.marginLeft = "0.75rem";
+        btn.onclick = () => {
+          navigator.clipboard.writeText(el.innerText.replace(/Copy Error$/, "").trim());
+          btn.textContent = "Copied";
+          setTimeout(() => (btn.textContent = "Copy Error"), 1500);
+        };
+        el.appendChild(btn);
+      }
+    }
+
+    function toggleMode() {
+      const mode = document.getElementById("mode").value;
+      document.getElementById("folder-wrap").style.display = mode === "static" ? "block" : "none";
+      document.getElementById("port-wrap").style.display = mode === "port" ? "block" : "none";
+    }
+
+    function updateBadge(id, svc) {
+      const el = document.getElementById(id);
+      if (svc && svc.running) {
+        el.className = "badge";
+        el.innerHTML = `<span class="dot"></span>Running (PID ${svc.pid || "?"})`;
+      } else {
+        el.className = "badge off";
+        el.innerHTML = `<span class="dot"></span>Stopped`;
+      }
+    }
+
+    function updateInstallInfo(prefix, info) {
+      const verEl = document.getElementById(`${prefix}-version`);
+      const btn = document.getElementById(`${prefix}-install-btn`);
+      const remBtn = document.getElementById(`${prefix}-remove-btn`);
+      if (info && info.installed) {
+        const sizePart = info.size ? ` • ${info.size}` : "";
+        verEl.textContent = `${info.version}${sizePart} (${info.path})`;
+        btn.className = "";
+        btn.title = "Update";
+        btn.innerHTML = `<span class="btn-icon">⬇</span><span class="btn-label">Update</span>`;
+        if (remBtn) remBtn.disabled = false;
+      } else {
+        verEl.textContent = "Not installed yet";
+        btn.className = "primary";
+        btn.title = "Install";
+        btn.innerHTML = `<span class="btn-icon">⬇</span><span class="btn-label">Install</span>`;
+        if (remBtn) remBtn.disabled = true;
+      }
+    }
+
+    async function removePkg(name) {
+      if (!confirm(`Stop and remove ${name}?`)) return;
+      const prefix = name === "caddy" ? "caddy" : "cf";
+      const btn = document.getElementById(`${prefix}-remove-btn`);
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/remove/${name}`, { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) {
+          showAlert("err", data.error || `Failed to remove ${name}.`);
+        } else {
+          showAlert("ok", data.message || `Removed <b>${name}</b>.`);
+          await loadState();
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function installPkg(name) {
+      const prefix = name === "caddy" ? "caddy" : "cf";
+      const btn = document.getElementById(`${prefix}-install-btn`);
+      btn.disabled = true;
+      btn.textContent = "Downloading & Installing...";
+      showAlert("warn", `Downloading and installing <b>${name}</b>...`);
+      try {
+        const res = await fetch(`/api/install/${name}`, { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) {
+          showAlert("err", data.error || `Failed to install ${name}.`);
+        } else {
+          showAlert("ok", `Installed <b>${name}</b> (${data.version}) at <code>${data.path}</code>.`);
+          await loadState();
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function setupTunnel() {
+      const btn = document.getElementById("tunnel-setup-btn");
+      btn.disabled = true;
+      btn.textContent = "Waiting for Cloudflare login...";
+      try {
+        const res = await fetch("/api/tunnel/setup", { method: "POST" });
+        const data = await res.json();
+        showAlert(res.ok ? "ok" : "err", data.message || data.error || "Tunnel setup finished.");
+        await loadState();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Login & Setup Tunnel";
+      }
+    }
+
+    async function loadState() {
+      try {
+        const res = await fetch("/api/status");
+        const data = await res.json();
+        currentCname = data.cname_target || "";
+        document.getElementById("cname-target").textContent = currentCname || "Not configured yet";
+        document.getElementById("tunnel-setup-btn").style.display = data.tunnel_id ? "none" : "inline-block";
+
+        updateBadge("caddy-badge", data.services.caddy);
+        updateBadge("cf-badge", data.services.cloudflared);
+        if (data.installed) {
+          updateInstallInfo("caddy", data.installed.caddy);
+          updateInstallInfo("cf", data.installed.cloudflared);
+        }
+
+        const tbody = document.getElementById("domains-body");
+        if (!data.domains.length) {
+          tbody.innerHTML = `<tr><td colspan="5" style="color:var(--muted);">No domains configured yet.</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = data.domains.map(d => `
+          <tr>
+            <td><a href="https://${d.hostname}" target="_blank" rel="noopener">${d.hostname}</a></td>
+            <td>${d.mode === "static" ? "Static (Caddy)" : "Local Port"}</td>
+            <td><code>${d.service}</code></td>
+            <td>${d.folder ? `<code>${d.folder}</code>` : "—"}</td>
+            <td class="row" style="gap:0.4rem;">
+              <button onclick="showDns('${d.hostname}')" title="DNS"><span class="btn-icon">🌐</span><span class="btn-label">DNS</span></button>
+              <button class="danger" onclick="removeDomain('${d.hostname}')" title="Remove"><span class="btn-icon">🗑</span><span class="btn-label">Remove</span></button>
+            </td>
+          </tr>
+        `).join("");
+      } catch (err) {
+        showAlert("err", `Failed to load status: ${err.message}`);
+      }
+    }
+
+    async function submitDomain(e) {
+      e.preventDefault();
+      const btn = document.getElementById("submit-btn");
+      btn.disabled = true;
+      btn.textContent = "Configuring...";
+      try {
+        const payload = {
+          hostname: document.getElementById("hostname").value.trim(),
+          mode: document.getElementById("mode").value,
+          folder: document.getElementById("folder").value.trim(),
+          port: document.getElementById("port").value,
+          include_www: document.getElementById("include-www").checked,
+        };
+        const res = await fetch("/api/domains", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAlert("err", data.error || "Failed to add domain.");
+        } else {
+          const failedDns = (data.dns_results || []).filter(r => !r.ok);
+          if (failedDns.length) {
+            showAlert(
+              "warn",
+              `Added <b>${data.hosts.join(", ")}</b> on local port <code>${data.port}</code>. ` +
+              `Click <b>DNS</b> on the domain row below to view the CNAME record to add in Cloudflare.`
+            );
+          } else {
+            showAlert("ok", `Added <b>${data.hosts.join(", ")}</b> on local port <code>${data.port}</code> and routed DNS automatically!`);
+          }
+          document.getElementById("add-form").reset();
+          toggleMode();
+          await loadState();
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Add Domain & Route Tunnel";
+      }
+    }
+
+    async function removeDomain(hostname) {
+      if (!confirm(`Remove ${hostname} from tunnel routing?`)) return;
+      const res = await fetch("/api/domains", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hostname }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showAlert("err", data.error || "Failed to remove domain.");
+      } else {
+        showAlert("ok", `Removed <b>${hostname}</b>.`);
+        await loadState();
+      }
+    }
+
+    async function svcAction(name, action) {
+      const res = await fetch(`/api/services/${name}/${action}`, { method: "POST" });
+      const data = await res.json();
+      showAlert(data.ok ? "ok" : "err", `${name}: ${data.message}`);
+      setTimeout(loadState, 600);
+    }
+
+    async function viewLogs(name) {
+      const res = await fetch(`/api/logs/${name}`);
+      const data = await res.json();
+      document.getElementById("logs-title").textContent = `${name} logs (last 40 lines)`;
+      document.getElementById("logs-pre").textContent = (data.lines || []).join("\n") || "(empty)";
+      document.getElementById("logs-card").style.display = "block";
+    }
+
+    function showDns(hostname) {
+      const parts = hostname.split(".");
+      const recordName = parts.length <= 2 ? "@" : parts.slice(0, parts.length - 2).join(".");
+      const target = currentCname || "<tunnel-id>.cfargotunnel.com";
+      document.getElementById("dns-title").textContent = `Cloudflare DNS Setup for ${hostname}`;
+      document.getElementById("dns-body").innerHTML = `
+        <p style="color:var(--muted);margin-top:0;">
+          In <b>Cloudflare Dashboard → DNS → Records</b>, delete any existing <code>A</code>, <code>AAAA</code>, or old <code>CNAME</code> for <code>${recordName}</code>, then add:
+        </p>
+        <table>
+          <thead>
+            <tr><th>Type</th><th>Name</th><th>Target</th><th>Proxy status</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>CNAME</code></td>
+              <td><code>${recordName}</code> <button style="padding:0.2rem 0.5rem;font-size:0.75rem;" onclick="copyText('${recordName}')">Copy</button></td>
+              <td><code>${target}</code> <button style="padding:0.2rem 0.5rem;font-size:0.75rem;" onclick="copyText('${target}')">Copy</button></td>
+              <td><span class="badge">Proxied (Orange Cloud)</span></td>
+            </tr>
+          </tbody>
+        </table>
+      `;
+      const card = document.getElementById("dns-card");
+      card.style.display = "block";
+      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    function copyText(text) {
+      navigator.clipboard.writeText(text);
+      showAlert("ok", `Copied <code>${text}</code> to clipboard.`);
+    }
+
+    function copyCname() {
+      if (!currentCname) return;
+      copyText(currentCname);
+    }
+
+    loadState();
+  </script>
+</body>
+</html>
+

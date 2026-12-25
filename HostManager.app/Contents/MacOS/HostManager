@@ -1,0 +1,22 @@
+#!/bin/zsh
+APP_DIR="${0:A:h:h:h:h}"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+
+find_python() {
+  for py in /opt/homebrew/bin/python3 /usr/local/bin/python3 /Library/Frameworks/Python.framework/Versions/Current/bin/python3 "$(command -v python3 2>/dev/null)"; do
+    if [ -n "$py" ] && [ -x "$py" ] && "$py" -c "import tkinter" >/dev/null 2>&1; then
+      echo "$py"
+      return 0
+    fi
+  done
+  return 1
+}
+
+PY_BIN="$(find_python)"
+if [ -n "$PY_BIN" ]; then
+  exec "$PY_BIN" "$APP_DIR/app.py"
+fi
+
+# Missing python3 (or tkinter) or brew — run install.sh in Terminal
+osascript -e "tell application \"Terminal\" to do script \"zsh '$APP_DIR/install.sh'\""
+osascript -e 'tell application "Terminal" to activate'
