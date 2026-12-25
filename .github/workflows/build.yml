@@ -1,61 +1,75 @@
 name: Build ZeroPort installers
+
 on:
   workflow_dispatch:
   push:
     tags:
       - 'v*'
+
 permissions:
   contents: read
+
 jobs:
   macos:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-          - runner: macos-15-intel
-            arch: x64
-    runs-on: ${{ matrix.runner }}
+    name: macOS Apple Silicon
+    runs-on: macos-15
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          architecture: ${{ matrix.arch }}
-      - name: Build application
+          architecture: arm64
+
+      - name: Build ZeroPort
         run: bash build-macos.sh
-      - name: Create disk image
+
+      - name: Create DMG
         run: |
           mkdir -p dmg-root
           cp -R dist/ZeroPort.app dmg-root/
           ln -s /Applications dmg-root/Applications
-          hdiutil create -volname ZeroPort -srcfolder dmg-root -ov -format UDZO ZeroPort-macOS-${{ matrix.arch }}.dmg
+          hdiutil create \
+            -volname ZeroPort \
+            -srcfolder dmg-root \
+            -ov \
+            -format UDZO \
+            ZeroPort-macOS-arm64.dmg
+
       - uses: actions/upload-artifact@v4
         with:
-          name: ZeroPort-macOS-${{ matrix.arch }}
-          path: '*.dmg'
+          name: ZeroPort-macOS-arm64
+          path: ZeroPort-macOS-arm64.dmg
           if-no-files-found: error
+
   windows:
+    name: Windows x64
     runs-on: windows-latest
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           architecture: x64
-      - name: Build application
+
+      - name: Build ZeroPort
         shell: cmd
         run: call build-windows-exe.bat
+
       - name: Install Inno Setup
         shell: powershell
         run: choco install innosetup -y --no-progress
+
       - name: Create installer
         shell: powershell
         run: |
           $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           & $compiler packaging\ZeroPort.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - uses: actions/upload-artifact@v4
         with:
           name: ZeroPort-Windows-x64-Setup
