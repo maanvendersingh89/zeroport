@@ -11,16 +11,25 @@ permissions:
 
 jobs:
   macos:
-    name: macOS Apple Silicon
-    runs-on: macos-15
+    name: macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-          architecture: arm64
+          architecture: ${{ matrix.arch }}
 
       - name: Build ZeroPort
         run: bash build-macos.sh
@@ -35,12 +44,12 @@ jobs:
             -srcfolder dmg-root \
             -ov \
             -format UDZO \
-            ZeroPort-macOS-arm64.dmg
+            ZeroPort-macOS-${{ matrix.arch }}.dmg
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: ZeroPort-macOS-arm64
-          path: ZeroPort-macOS-arm64.dmg
+          name: ZeroPort-macOS-${{ matrix.arch }}
+          path: ZeroPort-macOS-${{ matrix.arch }}.dmg
           if-no-files-found: error
 
   windows:
@@ -48,9 +57,9 @@ jobs:
     runs-on: windows-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           architecture: x64
@@ -67,11 +76,40 @@ jobs:
         shell: powershell
         run: |
           $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          & $compiler packaging\ZeroPort.iss
+          $options = @()
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $options += "/DAppVersion=$($env:GITHUB_REF_NAME -replace '^v', '')"
+          }
+          & $compiler @options packaging\ZeroPort.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ZeroPort-Windows-x64-Setup
           path: installer/ZeroPort-Windows-x64-Setup.exe
           if-no-files-found: error
+
+  release:
+    name: Draft GitHub release
+    if: github.ref_type == 'tag'
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" dist/*
+          --repo "$GITHUB_REPOSITORY"
+          --title "ZeroPort $GITHUB_REF_NAME"
+          --generate-notes
+          --verify-tag
+          --draft
