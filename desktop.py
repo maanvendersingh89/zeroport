@@ -1,9 +1,11 @@
 """ZeroPort Qt desktop interface. All backend work runs off the GUI thread."""
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
 from PySide6.QtCore import QObject, Signal, Slot, QThread, QTimer, QUrl, Qt
-from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QLineEdit, QComboBox, QCheckBox, QTableWidget, QTableWidgetItem,
     QMessageBox, QFileDialog, QStackedWidget, QHeaderView, QGroupBox, QPlainTextEdit,
@@ -154,6 +156,8 @@ class AddDomainDialog(QDialog):
 
 
 class Window(QMainWindow):
+    domain_checked = Signal(str, str, str)
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("ZeroPort • Server Manager")
@@ -163,6 +167,9 @@ class Window(QMainWindow):
         self.state = {}
         self.busy = False
         self.callback = None
+        self.dns_status = {}
+        self.checking = set()
+        self.domain_checked.connect(self.show_domain_check)
         root = QWidget()
         self.setCentralWidget(root)
         outer = QHBoxLayout(root)
@@ -248,9 +255,10 @@ class Window(QMainWindow):
         self.empty = QLabel("No domains yet. Select “Add domain” to publish your first site.",
                             objectName="muted", wordWrap=True)
         page.addWidget(self.empty)
-        self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Hostname", "Local service", "Type"])
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Hostname", "Local service", "Type", "DNS status"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
@@ -264,6 +272,7 @@ class Window(QMainWindow):
         self.open_button = self.button("Open site", self.open_site)
         self.remove_button = self.button("Remove selected", self.remove_domain)
         row.addWidget(self.open_button)
+        row.addWidget(self.button("Check DNS", self.check_domains))
         row.addWidget(self.button("Copy DNS target", self.copy_dns))
         row.addWidget(self.remove_button)
         self.update_selection()
@@ -365,9 +374,55 @@ class Window(QMainWindow):
                 item = QTableWidgetItem(str(v))
                 item.setToolTip(d.get("folder") or str(v))
                 self.table.setItem(i, j, item)
+            self.table.setItem(i, 3, QTableWidgetItem())
+            self.paint_dns(i, d["hostname"])
         self.table.clearSelection()
         self.empty.setVisible(count == 0)
         self.update_selection()
+        self.check_domains()
+
+    # ---- DNS status ----
+    def check_domains(self):
+        """Check every hostname in the background; the window stays usable."""
+        hosts = [d["hostname"] for d in self.state.get("domains", []) if d["hostname"] not in self.checking]
+        if not hosts:
+            return
+        self.checking.update(hosts)
+        for row in range(self.table.rowCount()):
+            self.paint_dns(row, self.table.item(row, 0).text())
+
+        def check(host):
+            try:
+                level, message = core.check_domain(host)
+            except Exception as e:
+                level, message = "warn", f"Check failed: {e}"
+            try:
+                self.domain_checked.emit(host, level, message)
+            except RuntimeError:
+                pass  # the window has closed
+
+        def run():
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                list(pool.map(check, hosts))
+
+        threading.Thread(target=run, daemon=True).start()
+
+    @Slot(str, str, str)
+    def show_domain_check(self, host, level, message):
+        self.checking.discard(host)
+        self.dns_status[host] = (level, message)
+        for row in range(self.table.rowCount()):
+            if self.table.item(row, 0).text() == host:
+                self.paint_dns(row, host)
+
+    def paint_dns(self, row, host):
+        level, message = self.dns_status.get(host, ("", "Not checked"))
+        if host in self.checking:
+            level, message = "", "Checking…"
+        item = self.table.item(row, 3)
+        item.setText(("● " if level else "") + message)
+        item.setToolTip(message)
+        item.setForeground(QColor({"ok": GOOD, "warn": WARN, "bad": BAD}.get(level, "#a6b6ce")))
 
     # ---- actions ----
     def result(self, result):

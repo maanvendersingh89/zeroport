@@ -114,6 +114,22 @@ class InstallTests(TempConfig):
         self.assertEqual([p.name for p in bin_dir.iterdir()], ["caddy"])
 
 
+class DomainCheckTests(unittest.TestCase):
+    def check(self, resolves=True, response=None, error=None):
+        with mock.patch.object(core, "_resolves", side_effect=lambda h: resolves or h == "cloudflare.com"), \
+                mock.patch.object(core, "_https_probe", return_value=response, side_effect=error):
+            return core.check_domain("a.example.com")
+
+    def test_states(self):
+        cf = {"cf-ray": "x"}
+        self.assertEqual(self.check(resolves=False), ("bad", "No DNS record"))
+        self.assertEqual(self.check(response=(200, cf, ""))[0], "ok")
+        self.assertIn("tunnel not connected", self.check(response=(530, cf, "error code: 1033"))[1])
+        self.assertIn("app not responding", self.check(response=(502, cf, ""))[1])
+        self.assertIn("outside Cloudflare", self.check(response=(200, {}, ""))[1])
+        self.assertEqual(self.check(error=OSError("x"))[0], "warn")
+
+
 class OtherTests(TempConfig):
     def test_apex(self):
         self.assertTrue(core.is_apex_domain("example.com"))

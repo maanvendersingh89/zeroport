@@ -20,6 +20,7 @@ import threading
 import time
 from typing import Callable
 from urllib.parse import urlparse
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -914,6 +915,62 @@ def is_apex_domain(hostname: str) -> bool:
     if len(labels) == 3 and len(labels[2]) == 2:
         return labels[1] in ("co", "com", "net", "org", "gov", "edu", "ac")
     return len(labels) == 2
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def _resolves(hostname: str) -> bool:
+    try:
+        socket.getaddrinfo(hostname, 443)
+        return True
+    except (OSError, UnicodeError):
+        return False
+
+
+def _https_probe(hostname: str) -> tuple[int, dict, str]:
+    """GET https://hostname without following redirects: (status, headers, start of body)."""
+    opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=_ssl_context()))
+    req = urllib.request.Request(f"https://{hostname}/", headers={"User-Agent": "ZeroPort/1.0"})
+    try:
+        resp = opener.open(req, timeout=10)
+    except urllib.error.HTTPError as error:
+        resp = error
+    with resp:
+        headers = {k.lower(): v for k, v in resp.headers.items()}
+        return resp.code, headers, resp.read(2048).decode("utf-8", errors="replace")
+
+
+def check_domain(hostname: str) -> tuple[str, str]:
+    """What a visitor gets right now, as (level, message); level is ok, warn or bad.
+
+    Cloudflare hides the CNAME behind proxied records, so this cannot prove
+    that the record points at this computer's tunnel.
+    """
+    if not _resolves(hostname):
+        if not _resolves("cloudflare.com"):
+            return "warn", "Cannot check (no internet)"
+        return "bad", "No DNS record"
+    try:
+        status, headers, body = _https_probe(hostname)
+    except Exception as exc:
+        reason = getattr(exc, "reason", exc)
+        if isinstance(reason, ssl.SSLError):
+            return "warn", "DNS found, HTTPS certificate problem"
+        return "warn", "DNS found, site not reachable"
+    if "cf-ray" not in headers:
+        return "bad", "DNS points outside Cloudflare"
+    if status == 530:
+        if "1033" in body:
+            return "bad", "DNS found, tunnel not connected"
+        return "bad", "Cloudflare cannot reach the target (530)"
+    if status in (502, 503, 504):
+        return "warn", f"DNS found, app not responding ({status})"
+    if status >= 500:
+        return "warn", f"DNS found, site error ({status})"
+    return "ok", "Live through Cloudflare"
 
 
 def add_domain(
