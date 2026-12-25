@@ -53,6 +53,27 @@ def clean_host(text):
     return text.strip("/")
 
 
+def friendly(message):
+    """Say what to do about common errors, keeping the technical text underneath."""
+    text = str(message)
+    low = text.lower()
+    for needles, advice in (
+        (("rate limit",), "GitHub is limiting downloads right now. Try again in an hour."),
+        (("urlopen error", "getaddrinfo", "no such host", "timed out", "timeout"),
+         "Could not connect. Check your internet connection and try again."),
+        (("checksum mismatch",), "The download was damaged. Try again."),
+        (("already exists",), "Cloudflare already has a record with this name. "
+                              "Edit or delete it in Cloudflare → DNS, then try again."),
+        (("login was not completed",), "The Cloudflare login did not finish. "
+                                       "Try again and approve your domain in the browser."),
+        (("permission denied", "access is denied"), "ZeroPort could not change a file. "
+                                                    "Close other copies of the app and try again."),
+    ):
+        if any(n in low for n in needles):
+            return f"{advice}\n\nDetails: {text[:400]}"
+    return text[:800]
+
+
 def describe_domain_result(data):
     """Turn core.add_domain's success data into (all_ok, message)."""
     failed = [r for r in data.get("dns_results", []) if not r["ok"]]
@@ -82,7 +103,7 @@ class Worker(QObject):
 
 
 def setup_guide_html(target):
-    target = target or "shown after you select “Login &amp; Setup Tunnel”"
+    target = target or "shown after you sign in to Cloudflare"
     link = '<a style="color:#8bb6ff" href="{}">{}</a>'
     return f"""
 <p>Buy your domain from any provider. Its <b>DNS must be managed by Cloudflare</b> (the free plan works).
@@ -97,7 +118,7 @@ Wait until Cloudflare shows the domain as <b>Active</b> (this can take up to 24 
 {link.format("https://www.godaddy.com/help/change-nameservers-for-your-domain-names-664", "GoDaddy")} &nbsp;
 {link.format("https://www.hostinger.com/tutorials/how-to-change-domain-nameservers/", "Hostinger")}</p>
 <h3>3. Publish in ZeroPort</h3>
-<p>Select “Login &amp; Setup Tunnel”, choose your domain in the browser, then use “Add domain”.</p>
+<p>Follow the steps on the Home page: install, sign in and choose your domain, then add a website.</p>
 <h3>4. Extra domains, or “No DNS record”</h3>
 <p>The login covers one domain, so for others add the record yourself in Cloudflare → DNS:</p>
 <p>Type: <b>CNAME</b><br>Name: <b>@</b> for the main domain, or <b>www</b>, <b>blog</b> and so on<br>
@@ -127,14 +148,16 @@ class AddDomainDialog(QDialog):
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.setWindowTitle("Add domain")
+        self.setWindowTitle("Add website")
         self.setMinimumWidth(440)
         self.form = form = QFormLayout(self)
         self.host = QLineEdit(placeholderText="example.com or blog.example.com")
         form.addRow("Domain", self.host)
         self.mode = QComboBox()
-        self.mode.addItems(["Static website folder", "Local app port"])
-        form.addRow("Type", self.mode)
+        self.mode.addItems(["Website files in a folder", "An app running on this computer"])
+        form.addRow("What to publish", self.mode)
+        self.hint = QLabel(objectName="muted", wordWrap=True)
+        form.addRow(self.hint)
         self.folder_row = QWidget()
         row = QHBoxLayout(self.folder_row)
         row.setContentsMargins(0, 0, 0, 0)
@@ -170,6 +193,10 @@ class AddDomainDialog(QDialog):
         static = self.mode.currentIndex() == 0
         self.form.setRowVisible(self.folder_row, static)
         self.form.setRowVisible(self.port, not static)
+        self.hint.setText(
+            "Choose the folder that holds index.html. Leave it empty to start with a sample page."
+            if static else
+            "Start your app first. If it opens at http://localhost:3000, the port is 3000.")
 
     def suggest_www(self, text):
         apex = core.is_apex_domain(clean_host(text))
@@ -226,7 +253,7 @@ class Window(QMainWindow):
         side.addSpacing(20)
         self.pages = QStackedWidget()
         self.nav = QButtonGroup(self)
-        for i, name in enumerate(["Dashboard", "Domains", "Services", "Logs"]):
+        for i, name in enumerate(["Home", "Websites", "Services", "Logs"]):
             b = QPushButton(name, objectName="nav", checkable=True, checked=i == 0)
             b.setMinimumWidth(145)
             self.nav.addButton(b, i)
@@ -270,12 +297,12 @@ class Window(QMainWindow):
         return b
 
     def build_dashboard(self):
-        page = self.page("Dashboard", "Local services and tunnel overview")
+        page = self.page("Home", "See at a glance whether your websites are online.")
         cards = QHBoxLayout()
         page.addLayout(cards)
         self.cards = {}
         for key, title in (("cloudflared", "Cloudflare Tunnel"), ("caddy", "Caddy web server"),
-                           ("domains", "Domains")):
+                           ("domains", "Websites")):
             group = QGroupBox(title)
             layout = QVBoxLayout(group)
             value = QLabel("Loading…")
@@ -286,21 +313,40 @@ class Window(QMainWindow):
             layout.addStretch()
             cards.addWidget(group, 1)
             self.cards[key] = (value, detail)
-        self.setup = self.button("Login && Setup Tunnel", self.setup_tunnel, primary=True)
-        self.install = self.button("Install missing tools", self.install_missing, primary=True)
-        page.addWidget(self.install)
-        page.addWidget(self.setup)
-        self.setup.hide()
-        self.install.hide()
+        self.offline = QGroupBox("Your websites are offline")
+        row = QHBoxLayout(self.offline)
+        row.addWidget(QLabel("A required service is stopped.", wordWrap=True), 1)
+        row.addWidget(self.button("Start everything", self.start_all, primary=True))
+        page.addWidget(self.offline)
+        self.guide = QGroupBox("Get your first website online")
+        layout = QVBoxLayout(self.guide)
+        self.steps = []
+        for title, label, action in (
+            ("Install the two free helper tools", "Install", self.install_missing),
+            ("Sign in to Cloudflare and choose your domain", "Sign in", self.setup_tunnel),
+            ("Add your first website", "Add website", self.add_domain),
+        ):
+            row = QHBoxLayout()
+            text = QLabel(wordWrap=True)
+            button = self.button(label, action, primary=True)
+            row.addWidget(text, 1)
+            row.addWidget(button)
+            layout.addLayout(row)
+            self.steps.append((title, text, button))
+        layout.addWidget(QLabel("Your domain must use Cloudflare DNS. See “DNS setup guide” on the left.",
+                                objectName="muted", wordWrap=True))
+        page.addWidget(self.guide)
+        self.offline.hide()
+        self.guide.hide()
         page.addStretch()
 
     def build_domains(self):
-        page = self.page("Domains", "Publish a static folder or a local application through your tunnel.")
-        self.empty = QLabel("No domains yet. Select “Add domain” to publish your first site.",
+        page = self.page("Websites", "Each row is a web address that visitors can open.")
+        self.empty = QLabel("No websites yet. Select “Add website” to publish your first one.",
                             objectName="muted", wordWrap=True)
         page.addWidget(self.empty)
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Hostname", "Local service", "Type", "DNS status"])
+        self.table.setHorizontalHeaderLabels(["Web address", "Shows", "Type", "Status"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.table.verticalHeader().hide()
@@ -312,13 +358,15 @@ class Window(QMainWindow):
         page.addWidget(self.table)
         row = QHBoxLayout()
         page.addLayout(row)
-        row.addWidget(self.button("Add domain", self.add_domain, primary=True))
+        row.addWidget(self.button("Add website", self.add_domain, primary=True))
         self.open_button = self.button("Open site", self.open_site)
-        self.remove_button = self.button("Remove selected", self.remove_domain)
+        self.remove_button = self.button("Remove", self.remove_domain)
         row.addWidget(self.open_button)
-        row.addWidget(self.button("Check DNS", self.check_domains))
+        row.addWidget(self.button("Check again", self.check_domains))
         row.addWidget(self.button("Copy DNS target", self.copy_dns))
         row.addWidget(self.remove_button)
+        self.fix_button = self.button("Create the missing DNS record", self.create_dns, primary=True)
+        page.addWidget(self.fix_button)
         self.update_selection()
 
     def build_services(self):
@@ -375,7 +423,7 @@ class Window(QMainWindow):
         self.centralWidget().setEnabled(True)
         self.status.setText("Ready")
         if not ok:
-            QMessageBox.warning(self, "Operation failed", value)
+            QMessageBox.warning(self, "Something went wrong", friendly(value))
         elif callback:
             callback(value)
 
@@ -406,17 +454,27 @@ class Window(QMainWindow):
             self.cards["cloudflared"][1].setText(f"Tunnel {tunnel}")
         count = len(s["domains"])
         self.cards["domains"][0].setText(str(count))
-        self.cards["domains"][1].setText("published hostname" + ("" if count == 1 else "s"))
+        self.cards["domains"][1].setText("web address" + ("" if count == 1 else "es") + " added")
         missing = [n for n, i in s["installed"].items() if not i["installed"]]
-        self.install.setVisible(bool(missing))
-        self.setup.setVisible(not tunnel)
-        self.setup.setEnabled("cloudflared" not in missing)
+        done = [not missing, bool(tunnel), count > 0]
+        current = done.index(False) if False in done else None
+        for i, (title, text, button) in enumerate(self.steps):
+            mark = "✓" if done[i] else str(i + 1)
+            text.setText(f"{mark}.   {title}" if not done[i] else f"{mark}   {title}")
+            text.setStyleSheet(f"color:{GOOD};" if done[i] else "")
+            button.setVisible(i == current)
+        self.guide.setVisible(current is not None)
+        needed = ["cloudflared"] + (["caddy"] if any(d["mode"] == "static" for d in s["domains"]) else [])
+        self.offline.setVisible(bool(tunnel) and count > 0 and any(
+            s["installed"][n]["installed"] and not s["services"][n]["running"] for n in needed))
         self.table.setRowCount(count)
         for i, d in enumerate(s["domains"]):
-            kind = "Static folder" if d["mode"] == "static" else "Local app"
-            for j, v in enumerate((d["hostname"], d["service"], kind)):
+            static = d["mode"] == "static"
+            port = d["service"].rsplit(":", 1)[-1]
+            source = d.get("folder") if static else f"App on port {port}"
+            for j, v in enumerate((d["hostname"], source, "Folder" if static else "App")):
                 item = QTableWidgetItem(str(v))
-                item.setToolTip(d.get("folder") or str(v))
+                item.setToolTip(str(v))
                 self.table.setItem(i, j, item)
             self.table.setItem(i, 3, QTableWidgetItem())
             self.paint_dns(i, d["hostname"])
@@ -458,6 +516,7 @@ class Window(QMainWindow):
         for row in range(self.table.rowCount()):
             if self.table.item(row, 0).text() == host:
                 self.paint_dns(row, host)
+        self.update_selection()
 
     def paint_dns(self, row, host):
         level, message = self.dns_status.get(host, ("", "Not checked"))
@@ -472,12 +531,40 @@ class Window(QMainWindow):
     def result(self, result):
         ok, msg = result
         if not ok:
-            QMessageBox.warning(self, "ZeroPort", str(msg))
+            QMessageBox.warning(self, "ZeroPort", friendly(msg))
         self.reload()
 
     def setup_tunnel(self):
         self.task(core.tunnel_login_and_create, self.result,
                   "Setting up the tunnel. If a browser opens, finish the Cloudflare login there…")
+
+    def start_all(self):
+        def run():
+            for n in ("caddy", "cloudflared"):
+                if core.find_binary(n) and not core.service_status(n)["running"]:
+                    ok, msg = core.service_action(n, "start")
+                    if not ok:
+                        return False, f"{NAMES[n]}: {msg}"
+            return True, "Started"
+
+        self.task(run, self.result, "Starting…")
+
+    def create_dns(self):
+        host = self.selected_host()
+        if not host:
+            return
+
+        def done(r):
+            ok, message = r
+            if ok:
+                self.dns_status.pop(host, None)
+                QMessageBox.information(self, "DNS record",
+                                        "Done. It can take a few minutes. Then select “Check again”.")
+            else:
+                QMessageBox.warning(self, "DNS record", friendly(message))
+            self.reload()
+
+        self.task(lambda: core.create_dns_record(host), done, "Creating the DNS record…")
 
     def install_missing(self):
         missing = [n for n in ("caddy", "cloudflared")
@@ -511,19 +598,19 @@ class Window(QMainWindow):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         values = dialog.values()
-        if QMessageBox.question(self, "Publish domain",
-                                f"{values[0]} will be reachable from the public internet. Continue?"
+        if QMessageBox.question(self, "Publish website",
+                                f"Anyone on the internet will be able to open {values[0]}. Continue?"
                                 ) != QMessageBox.StandardButton.Yes:
             return self.show_add_dialog(dialog)
 
         def done(r):
             ok, data = r
             if not ok:
-                dialog.show_error(str(data.get("error", data)))
+                dialog.show_error(friendly(data.get("error", data)))
                 return self.show_add_dialog(dialog)
             dns_done, text = describe_domain_result(data)
             box = QMessageBox.information if dns_done else QMessageBox.warning
-            box(self, "Domain added", text)
+            box(self, "Website added", text)
             self.reload()
 
         self.task(lambda: core.add_domain(*values), done, "Publishing…")
@@ -536,6 +623,8 @@ class Window(QMainWindow):
         selected = self.selected_host() is not None
         self.open_button.setEnabled(selected)
         self.remove_button.setEnabled(selected)
+        status = self.dns_status.get(self.selected_host(), ("", ""))[1]
+        self.fix_button.setVisible(status == "No DNS record")
 
     def open_site(self):
         host = self.selected_host()
@@ -545,7 +634,7 @@ class Window(QMainWindow):
     def remove_domain(self):
         host = self.selected_host()
         if host and QMessageBox.question(
-                self, "Remove domain", f"Remove {host} from local configuration? DNS records may remain."
+                self, "Remove website", f"Remove {host}? Your files are kept. Its DNS record stays in Cloudflare."
         ) == QMessageBox.StandardButton.Yes:
             self.task(lambda: core.remove_domain(host), self.result, "Removing…")
 

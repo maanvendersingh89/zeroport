@@ -981,6 +981,25 @@ def wrong_record(output: str, hostname: str) -> str | None:
     return None
 
 
+def _route_dns(cf_bin: str, tunnel: str, hostname: str) -> tuple[bool, str]:
+    code, out, err = run_cmd([cf_bin, "tunnel", "route", "dns", tunnel, hostname])
+    wrong = wrong_record(f"{out}\n{err}", hostname)
+    if wrong:
+        return False, (
+            f"cloudflared created {wrong} instead, because its login covers a different domain. "
+            f"Delete that record and add the CNAME for {hostname} by hand (see the DNS setup guide).")
+    return code == 0, out or err
+
+
+def create_dns_record(hostname: str) -> tuple[bool, str]:
+    cf_bin = find_binary("cloudflared")
+    tunnel = parse_cf_config()["tunnel"]
+    if not cf_bin or not tunnel:
+        return False, "Finish the tunnel setup first."
+    ok, message = _route_dns(cf_bin, tunnel, hostname)
+    return ok, message or f"DNS record created for {hostname}"
+
+
 def add_domain(
     hostname: str,
     mode: str,
@@ -1063,13 +1082,7 @@ def add_domain(
     dns_results = []
     if cf_bin:
         for h in new_hosts:
-            code, out, err = run_cmd([cf_bin, "tunnel", "route", "dns", cf["tunnel"], h])
-            ok, message = code == 0, out or err
-            wrong = wrong_record(f"{out}\n{err}", h)
-            if wrong:
-                ok, message = False, (
-                    f"cloudflared created {wrong} instead, because its login covers a different domain. "
-                    f"Delete that record and add the CNAME for {h} by hand (see the DNS setup guide).")
+            ok, message = _route_dns(cf_bin, cf["tunnel"], h)
             dns_results.append({"hostname": h, "ok": ok, "message": message})
 
     return True, {

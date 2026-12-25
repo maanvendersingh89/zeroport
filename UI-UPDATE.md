@@ -2,8 +2,8 @@
 
 The desktop app is the PySide6 interface in `desktop.py` (start it with `python app.py`). The older Tkinter screen is kept in `legacy_tk.py`.
 
-- Dashboard: status cards for the tunnel, Caddy and domains; setup buttons appear only while needed.
-- Domains: add, open, remove and copy the DNS target. The add form keeps your input after an error.
+- Home: status cards, three guided setup steps, and a “Start everything” button when websites are offline.
+- Websites: create a missing DNS record with one button; add, open, remove and copy the DNS target. The add form keeps your input after an error.
 - DNS status: each hostname is checked with a DNS lookup and one HTTPS request. It shows what visitors get, but cannot prove the record points at this tunnel.
 - DNS setup guide: steps for domains bought from any provider.
 - Services: only the actions that apply to the current state are enabled.

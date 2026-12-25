@@ -137,6 +137,16 @@ class RouteOutputTests(unittest.TestCase):
         self.assertIsNone(core.wrong_record(line.format("www.a.com"), "www.a.com"))
 
 
+class CreateDnsTests(TempConfig):
+    def test_needs_a_tunnel_then_routes(self):
+        with mock.patch.object(core, "find_binary", return_value="cf"), \
+                mock.patch.object(core, "run_cmd", return_value=(0, "", "")) as run:
+            self.assertFalse(core.create_dns_record("a.com")[0])
+            core.write_cf_config("abc", "/c.json", [])
+            self.assertTrue(core.create_dns_record("a.com")[0])
+            run.assert_called_once_with(["cf", "tunnel", "route", "dns", "abc", "a.com"])
+
+
 class OtherTests(TempConfig):
     def test_apex(self):
         self.assertTrue(core.is_apex_domain("example.com"))
