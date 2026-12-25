@@ -973,6 +973,14 @@ def check_domain(hostname: str) -> tuple[str, str]:
     return "ok", "Live through Cloudflare"
 
 
+def wrong_record(output: str, hostname: str) -> str | None:
+    """The record cloudflared reports, if it is not the hostname that was asked for."""
+    match = re.search(r"Added CNAME (\S+) which", output)
+    if match and match.group(1).rstrip(".").lower() != hostname:
+        return match.group(1).rstrip(".")
+    return None
+
+
 def add_domain(
     hostname: str,
     mode: str,
@@ -1056,7 +1064,13 @@ def add_domain(
     if cf_bin:
         for h in new_hosts:
             code, out, err = run_cmd([cf_bin, "tunnel", "route", "dns", cf["tunnel"], h])
-            dns_results.append({"hostname": h, "ok": code == 0, "message": out or err})
+            ok, message = code == 0, out or err
+            wrong = wrong_record(f"{out}\n{err}", h)
+            if wrong:
+                ok, message = False, (
+                    f"cloudflared created {wrong} instead, because its login covers a different domain. "
+                    f"Delete that record and add the CNAME for {h} by hand (see the DNS setup guide).")
+            dns_results.append({"hostname": h, "ok": ok, "message": message})
 
     return True, {
         "port": port,

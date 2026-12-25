@@ -5,6 +5,7 @@ The desktop app is the PySide6 interface in `desktop.py` (start it with `python 
 - Dashboard: status cards for the tunnel, Caddy and domains; setup buttons appear only while needed.
 - Domains: add, open, remove and copy the DNS target. The add form keeps your input after an error.
 - DNS status: each hostname is checked with a DNS lookup and one HTTPS request. It shows what visitors get, but cannot prove the record points at this tunnel.
+- DNS setup guide: steps for domains bought from any provider.
 - Services: only the actions that apply to the current state are enabled.
 - Logs: refresh every few seconds while the page is open.
 

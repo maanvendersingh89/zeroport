@@ -130,6 +130,13 @@ class DomainCheckTests(unittest.TestCase):
         self.assertEqual(self.check(error=OSError("x"))[0], "warn")
 
 
+class RouteOutputTests(unittest.TestCase):
+    def test_record_created_in_another_domain_is_reported(self):
+        line = "INF Added CNAME {} which will route to this tunnel tunnelID=x"
+        self.assertEqual(core.wrong_record(line.format("b.com.a.com"), "b.com"), "b.com.a.com")
+        self.assertIsNone(core.wrong_record(line.format("www.a.com"), "www.a.com"))
+
+
 class OtherTests(TempConfig):
     def test_apex(self):
         self.assertTrue(core.is_apex_domain("example.com"))
