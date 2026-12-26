@@ -9,8 +9,9 @@ from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QLineEdit, QComboBox, QCheckBox, QTableWidget, QTableWidgetItem,
     QMessageBox, QFileDialog, QStackedWidget, QHeaderView, QGroupBox, QPlainTextEdit,
-    QButtonGroup, QDialog, QFormLayout, QDialogButtonBox, QTextBrowser)
+    QButtonGroup, QDialog, QFormLayout, QDialogButtonBox)
 import core
+from guide import GuideDialog
 
 GOOD, BAD, WARN = "#34d399", "#f87171", "#fbbf24"
 NAMES = {"caddy": "Caddy web server", "cloudflared": "Cloudflare Tunnel"}
@@ -100,47 +101,6 @@ class Worker(QObject):
             self.done.emit((True, self.fn()))
         except Exception as e:
             self.done.emit((False, str(e)))
-
-
-def setup_guide_html(target):
-    target = target or "shown after you sign in to Cloudflare"
-    link = '<a style="color:#8bb6ff" href="{}">{}</a>'
-    return f"""
-<p>Buy your domain from any provider. Its <b>DNS must be managed by Cloudflare</b> (the free plan works).
-You do not need to transfer the domain.</p>
-<h3>1. Add the domain to Cloudflare</h3>
-<p>In the Cloudflare dashboard, add your domain. Check that the imported records include your
-email (MX) and any other sites. Cloudflare then shows two nameservers.</p>
-<h3>2. Change nameservers where you bought the domain</h3>
-<p>Turn DNSSEC off first. Then replace the old nameservers with Cloudflare's two.
-Wait until Cloudflare shows the domain as <b>Active</b> (this can take up to 24 hours).</p>
-<p>{link.format("https://developers.cloudflare.com/dns/nameservers/update-nameservers/", "Cloudflare's guide, with provider links")}<br>
-{link.format("https://www.godaddy.com/help/change-nameservers-for-your-domain-names-664", "GoDaddy")} &nbsp;
-{link.format("https://www.hostinger.com/tutorials/how-to-change-domain-nameservers/", "Hostinger")}</p>
-<h3>3. Publish in ZeroPort</h3>
-<p>Follow the steps on the Home page: install, sign in and choose your domain, then add a website.</p>
-<h3>4. Extra domains, or “No DNS record”</h3>
-<p>The login covers one domain, so for others add the record yourself in Cloudflare → DNS:</p>
-<p>Type: <b>CNAME</b><br>Name: <b>@</b> for the main domain, or <b>www</b>, <b>blog</b> and so on<br>
-Target: <b>{target}</b><br>Proxy status: <b>Proxied</b></p>
-"""
-
-
-class GuideDialog(QDialog):
-    def __init__(self, parent, target):
-        super().__init__(parent)
-        self.setWindowTitle("DNS setup guide")
-        self.resize(620, 560)
-        layout = QVBoxLayout(self)
-        text = QTextBrowser(openExternalLinks=True)
-        text.setHtml(setup_guide_html(target))
-        layout.addWidget(text)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        if target:
-            copy = buttons.addButton("Copy DNS target", QDialogButtonBox.ButtonRole.ActionRole)
-            copy.clicked.connect(lambda: QApplication.clipboard().setText(target))
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
 
 
 class AddDomainDialog(QDialog):
