@@ -1,10 +1,7 @@
-#ifndef AppVersion
-  #define AppVersion "1.0.0"
-#endif
 [Setup]
 AppId={{A2E6D730-6B20-45AD-9272-71C3F9D1F5B0}
 AppName=ZeroPort
-AppVersion={#AppVersion}
+AppVersion=1.0.0
 DefaultDirName={localappdata}\Programs\ZeroPort
 DefaultGroupName=ZeroPort
 PrivilegesRequired=lowest

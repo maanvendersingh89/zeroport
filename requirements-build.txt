@@ -1,2 +1,2 @@
--r requirements.txt
+certifi>=2024.7.4
 PyInstaller>=6.10,<7

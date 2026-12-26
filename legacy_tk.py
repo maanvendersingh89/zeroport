@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native cross-platform Desktop App (macOS & Windows) with sleek dark UI matching 127.0.0.1:9090."""
+"""Native cross-platform Desktop App (macOS & Windows) using built-in tkinter."""
 
 import os
 from pathlib import Path
@@ -11,31 +11,94 @@ import webbrowser
 
 import core
 
-BG = "#0c1424"
-CARD = "#162238"
-BORDER = "#2a3b55"
-INPUT_BG = "#101a2c"
-TEXT = "#f1f5f9"
-MUTED = "#a4b4ca"
-ACCENT = "#2563eb"
-ACCENT_HOVER = "#1d4ed8"
-BTN_BG = "#22324b"
-BTN_HOVER = "#304563"
-GREEN_FG = "#5ee6b0"
-GREEN_BG = "#10382f"
-RED_FG = "#fda4af"
-RED_BG = "#3c202d"
-CODE_FG = "#9ccaff"
+THEMES = {
+    "dark": {
+        "BG": "#0b1120",
+        "SIDEBAR_BG": "#0b1120",
+        "CARD": "#151d2e",
+        "BORDER": "#243045",
+        "INPUT_BG": "#111827",
+        "TEXT": "#f1f5f9",
+        "MUTED": "#94a3b8",
+        "ACCENT": "#2563eb",
+        "ACCENT_HOVER": "#1d4ed8",
+        "BTN_BG": "#1e293b",
+        "BTN_HOVER": "#283548",
+        "BTN_DIS_BG": "#161f30",
+        "BTN_DIS_FG": "#64748b",
+        "GREEN_DOT": "#22c55e",
+        "RED_DOT": "#ef4444",
+        "AMBER_DOT": "#f59e0b",
+        "ERR_FG": "#f87171",
+        "SHIMMER_BASE": "#1e293b",
+        "SHIMMER_HI": "#334155",
+        "ROW_PULSE_A": "#283548",
+        "ROW_PULSE_B": "#1a2436",
+    },
+    "light": {
+        "BG": "#f1f5f9",
+        "SIDEBAR_BG": "#e2e8f0",
+        "CARD": "#ffffff",
+        "BORDER": "#cbd5e1",
+        "INPUT_BG": "#f8fafc",
+        "TEXT": "#0f172a",
+        "MUTED": "#475569",
+        "ACCENT": "#2563eb",
+        "ACCENT_HOVER": "#1d4ed8",
+        "BTN_BG": "#f8fafc",
+        "BTN_HOVER": "#e2e8f0",
+        "BTN_DIS_BG": "#e2e8f0",
+        "BTN_DIS_FG": "#94a3b8",
+        "GREEN_DOT": "#16a34a",
+        "RED_DOT": "#dc2626",
+        "AMBER_DOT": "#d97706",
+        "ERR_FG": "#dc2626",
+        "SHIMMER_BASE": "#e2e8f0",
+        "SHIMMER_HI": "#cbd5e1",
+        "ROW_PULSE_A": "#e2e8f0",
+        "ROW_PULSE_B": "#f1f5f9",
+    },
+}
+
+BG = SIDEBAR_BG = CARD = BORDER = INPUT_BG = TEXT = MUTED = ""
+ACCENT = ACCENT_HOVER = BTN_BG = BTN_HOVER = BTN_DIS_BG = BTN_DIS_FG = ""
+GREEN_DOT = RED_DOT = AMBER_DOT = ERR_FG = ""
+SHIMMER_BASE = SHIMMER_HI = ROW_PULSE_A = ROW_PULSE_B = ""
 
 
-def make_button(parent, text, command, variant="default", padx=12, pady=5, compact_text=None):
-    """Cross-platform colored button using Frame+Label so macOS & Windows render exact colors."""
+def _apply_theme_colors(theme_name: str) -> str:
+    name = theme_name if theme_name in THEMES else "dark"
+    palette = THEMES[name]
+    globals().update(palette)
+    return name
+
+
+def _load_theme_pref() -> str:
+    try:
+        saved = core._load_app_state().get("theme", "dark")
+        return saved if saved in THEMES else "dark"
+    except Exception:
+        return "dark"
+
+
+def _save_theme_pref(theme_name: str) -> None:
+    try:
+        state = core._load_app_state()
+        state["theme"] = theme_name
+        core._save_app_state(state)
+    except Exception:
+        pass
+
+
+_apply_theme_colors("dark")
+
+
+def make_button(parent, text, command, variant="default", padx=14, pady=7):
+    """Cross-platform colored button using Frame+Label."""
     if variant == "primary":
         bg, hover, fg, border = ACCENT, ACCENT_HOVER, "#ffffff", ACCENT
-    elif variant == "danger":
-        bg, hover, fg, border = RED_BG, "#4c1d24", RED_FG, "#7f1d1d"
     else:
-        bg, hover, fg, border = BTN_BG, BTN_HOVER, TEXT, "#374151"
+        bg, hover, fg, border = BTN_BG, BTN_HOVER, TEXT, BORDER
 
     frame = tk.Frame(parent, bg=border, padx=1, pady=1, cursor="hand2")
     lbl = tk.Label(
@@ -51,15 +114,16 @@ def make_button(parent, text, command, variant="default", padx=12, pady=5, compa
     lbl.pack(fill=tk.BOTH, expand=True)
 
     def on_enter(_e):
-        lbl.config(bg=hover)
+        if not getattr(frame, "_disabled", False):
+            lbl.config(bg=hover)
 
     def on_leave(_e):
-        lbl.config(bg=bg)
+        if not getattr(frame, "_disabled", False):
+            lbl.config(bg=bg)
 
     def on_click(_e):
-        if getattr(frame, "_disabled", False):
-            return
-        command()
+        if not getattr(frame, "_disabled", False):
+            command()
 
     for w in (frame, lbl):
         w.bind("<Enter>", on_enter)
@@ -70,20 +134,7 @@ def make_button(parent, text, command, variant="default", padx=12, pady=5, compa
     frame._disabled = False
     frame._bg = bg
     frame._fg = fg
-    frame._full_text = text
-    frame._compact_text = compact_text
-    frame._full_padx = padx
-    frame._compact_padx = min(padx, 7)
     return frame
-
-
-def set_button_compact(frame, compact: bool) -> None:
-    if not frame.winfo_exists():
-        return
-    if compact and getattr(frame, "_compact_text", None):
-        frame._label.config(text=frame._compact_text, padx=frame._compact_padx)
-    else:
-        frame._label.config(text=frame._full_text, padx=frame._full_padx)
 
 
 def set_button_enabled(frame, enabled: bool) -> None:
@@ -92,14 +143,14 @@ def set_button_enabled(frame, enabled: bool) -> None:
     frame.config(cursor=cursor)
     frame._label.config(
         cursor=cursor,
-        fg=frame._fg if enabled else MUTED,
-        bg=frame._bg if enabled else CARD,
+        fg=frame._fg if enabled else BTN_DIS_FG,
+        bg=frame._bg if enabled else BTN_DIS_BG,
     )
 
 
-def make_card(parent):
+def make_card(parent, padx=18, pady=16):
     outer = tk.Frame(parent, bg=BORDER, padx=1, pady=1)
-    inner = tk.Frame(outer, bg=CARD, padx=18, pady=16)
+    inner = tk.Frame(outer, bg=CARD, padx=padx, pady=pady)
     inner.pack(fill=tk.BOTH, expand=True)
     return outer, inner
 
@@ -109,44 +160,300 @@ def resource_path(rel_path: str) -> Path:
     return base / rel_path
 
 
+class ShimmerBar(tk.Canvas):
+    """Animated skeleton shimmer bar shown while loading."""
+
+    def __init__(self, parent, width=140, height=16, bg=CARD):
+        super().__init__(parent, width=width, height=height, bg=bg, highlightthickness=0, bd=0)
+        self._bar_w = width
+        self._bar_h = height
+        self._pos = -60
+        self._running = False
+        self._after_id = None
+        self._base = SHIMMER_BASE
+        self._hi = SHIMMER_HI
+
+    def start(self) -> None:
+        if self._running:
+            return
+        self._running = True
+        self._tick()
+
+    def stop(self) -> None:
+        self._running = False
+        if self._after_id is not None:
+            self.after_cancel(self._after_id)
+            self._after_id = None
+
+    def _tick(self) -> None:
+        if not self._running or not self.winfo_exists():
+            return
+        self.delete("all")
+        self.create_rectangle(0, 0, self._bar_w, self._bar_h, fill=self._base, outline="")
+        self.create_rectangle(self._pos, 0, self._pos + 56, self._bar_h, fill=self._hi, outline="")
+        self._pos += 10
+        if self._pos > self._bar_w + 20:
+            self._pos = -60
+        self._after_id = self.after(35, self._tick)
+
+
+class AddDomainDialog(tk.Toplevel):
+    """Modal dialog for publishing a new domain."""
+
+    def __init__(self, parent, on_submit, existing_domains=None):
+        super().__init__(parent)
+        self.title("Add domain")
+        self.configure(bg=CARD)
+        self.resizable(False, False)
+        self.transient(parent)
+        self.grab_set()
+        self.on_submit = on_submit
+        self.root_domains = sorted(
+            {".".join(d.split(".")[-2:]) for d in (existing_domains or []) if "." in d}
+        )
+
+        body = tk.Frame(self, bg=CARD, padx=20, pady=18)
+        body.pack(fill=tk.BOTH, expand=True)
+        body.columnconfigure(1, weight=1)
+
+        # Domain
+        tk.Label(body, text="Domain", bg=CARD, fg=TEXT, anchor="w").grid(
+            row=0, column=0, sticky="w", padx=(0, 14), pady=(0, 10)
+        )
+        self.domain_var = tk.StringVar()
+        self.domain_entry = tk.Entry(
+            body,
+            textvariable=self.domain_var,
+            bg=INPUT_BG,
+            fg=TEXT,
+            insertbackground=TEXT,
+            relief="flat",
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            highlightcolor=ACCENT,
+            width=36,
+        )
+        self.domain_entry.grid(row=0, column=1, sticky="ew", pady=(0, 10), ipady=5)
+        self.domain_var.trace_add("write", lambda *_: self._sync_subdomain_hint())
+
+        # Optional subdomain parent selector (shown when user types a label without '.')
+        self.sub_lbl = tk.Label(body, text="Subdomain of", bg=CARD, fg=MUTED, anchor="w")
+        self.sub_var = tk.StringVar(value=self.root_domains[0] if self.root_domains else "")
+        self.sub_combo = ttk.Combobox(
+            body,
+            textvariable=self.sub_var,
+            values=self.root_domains,
+            state="readonly",
+            style="Dark.TCombobox",
+        )
+
+        # Type
+        tk.Label(body, text="Type", bg=CARD, fg=TEXT, anchor="w").grid(
+            row=2, column=0, sticky="w", padx=(0, 14), pady=(0, 10)
+        )
+        self.type_var = tk.StringVar(value="Local app port")
+        self.type_combo = ttk.Combobox(
+            body,
+            textvariable=self.type_var,
+            values=["Local app port", "Static folder"],
+            state="readonly",
+            style="Dark.TCombobox",
+        )
+        self.type_combo.grid(row=2, column=1, sticky="ew", pady=(0, 10))
+        self.type_combo.bind("<<ComboboxSelected>>", lambda _e: self._sync_type())
+
+        # Port / Folder row
+        self.target_lbl = tk.Label(body, text="Port", bg=CARD, fg=TEXT, anchor="w")
+        self.target_lbl.grid(row=3, column=0, sticky="w", padx=(0, 14), pady=(0, 10))
+
+        self.target_frame = tk.Frame(body, bg=CARD)
+        self.target_frame.grid(row=3, column=1, sticky="ew", pady=(0, 10))
+        self.target_frame.columnconfigure(0, weight=1)
+
+        self.target_var = tk.StringVar()
+        self.target_entry = tk.Entry(
+            self.target_frame,
+            textvariable=self.target_var,
+            bg=INPUT_BG,
+            fg=TEXT,
+            insertbackground=TEXT,
+            relief="flat",
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            highlightcolor=ACCENT,
+        )
+        self.target_entry.grid(row=0, column=0, sticky="ew", ipady=5)
+
+        self.browse_btn = make_button(self.target_frame, "Browse", self._browse, padx=10, pady=4)
+
+        # Also add www
+        self.www_var = tk.BooleanVar(value=True)
+        self.www_chk = tk.Checkbutton(
+            body,
+            text="Also add www",
+            variable=self.www_var,
+            bg=CARD,
+            fg=TEXT,
+            selectcolor=INPUT_BG,
+            activebackground=CARD,
+            activeforeground=TEXT,
+            highlightthickness=0,
+        )
+        self.www_chk.grid(row=4, column=0, columnspan=2, sticky="w", pady=(2, 8))
+
+        # Validation error
+        self.err_var = tk.StringVar()
+        self.err_lbl = tk.Label(body, textvariable=self.err_var, bg=CARD, fg=ERR_FG, anchor="w")
+        self.err_lbl.grid(row=5, column=0, columnspan=2, sticky="w", pady=(0, 12))
+
+        # Buttons
+        btn_row = tk.Frame(body, bg=CARD)
+        btn_row.grid(row=6, column=0, columnspan=2, sticky="e")
+        make_button(btn_row, "Cancel", self.destroy, padx=14, pady=6).pack(side=tk.RIGHT)
+        make_button(btn_row, "Publish", self._submit, variant="primary", padx=16, pady=6).pack(
+            side=tk.RIGHT, padx=(0, 8)
+        )
+
+        self.domain_entry.focus_set()
+        self.bind("<Return>", lambda _e: self._submit())
+        self.bind("<Escape>", lambda _e: self.destroy())
+
+    def _sync_subdomain_hint(self):
+        val = self.domain_var.get().strip()
+        if val and "." not in val and " " not in val and self.root_domains:
+            self.sub_lbl.grid(row=1, column=0, sticky="w", padx=(0, 14), pady=(0, 10))
+            self.sub_combo.grid(row=1, column=1, sticky="ew", pady=(0, 10))
+        else:
+            self.sub_lbl.grid_forget()
+            self.sub_combo.grid_forget()
+
+    def _sync_type(self):
+        if self.type_var.get() == "Static folder":
+            self.target_lbl.config(text="Folder")
+            self.browse_btn.grid(row=0, column=1, padx=(8, 0))
+        else:
+            self.target_lbl.config(text="Port")
+            self.browse_btn.grid_forget()
+
+    def _browse(self):
+        folder = filedialog.askdirectory(parent=self, title="Select static website folder")
+        if folder:
+            self.target_var.set(folder)
+
+    def _submit(self):
+        domain = self.domain_var.get().strip().lower()
+        if domain and "." not in domain and " " not in domain and self.root_domains and self.sub_var.get():
+            domain = f"{domain}.{self.sub_var.get()}"
+        if not domain or "." not in domain or " " in domain:
+            self.err_var.set("Enter a valid domain name (e.g. example.com).")
+            return
+
+        is_static = self.type_var.get() == "Static folder"
+        target = self.target_var.get().strip()
+        if is_static:
+            if not target or not Path(target).is_dir():
+                self.err_var.set("Select an existing static website folder.")
+                return
+            mode = "static"
+        else:
+            if not target.isdigit() or not (1 <= int(target) <= 65535):
+                self.err_var.set("Enter a port between 1 and 65535.")
+                return
+            mode = "port"
+
+        self.err_var.set("")
+        self.on_submit(domain, mode, target, self.www_var.get())
+        self.destroy()
+
+
 class HostManagerApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("ZeroPort")
-        self.geometry("1180x850")
-        self.minsize(420, 480)
+        self.geometry("980x640")
+        self.minsize(480, 420)
+        self.theme_name = _apply_theme_colors(_load_theme_pref())
         self.configure(bg=BG)
         self._apply_window_icon()
-
         self._setup_ttk_style()
 
-        self._is_compact = False
-        self._layout_mode = ""
-        self._responsive_buttons: list[tk.Frame] = []
-        self._domain_buttons: list[tk.Frame] = []
-
-        self.state_data: dict = {}
-        self.status_var = tk.StringVar(value="Starting...")
-        self.cname_var = tk.StringVar(value="loading...")
-        self.domain_var = tk.StringVar()
-        self.subdomain_var = tk.StringVar()
-        self.mode_var = tk.StringVar(value="Static Website Folder (auto-port)")
-        self.folder_var = tk.StringVar()
-        self.port_var = tk.StringVar()
-        self.www_var = tk.BooleanVar(value=True)
+        self.state_data = {}
+        self.current_page = "dashboard"
+        self.nav_buttons = {}
+        self.pages = {}
+        self._compact = False
+        self._guide_prov_selected = "GoDaddy"
+        self._guide_canvas = None
+        self._last_logs_text = None
+        self._logs_fix_flags = (False, False, False)
 
         self._build_ui()
-        self.after(120, self._run_auto_setup)
+        self.bind("<Configure>", self._on_resize)
+        self.bind_all("<MouseWheel>", self._on_guide_mousewheel)
+        self.refresh_state()
+
+    def _on_guide_mousewheel(self, event) -> None:
+        if self.current_page == "guide" and self._guide_canvas and self._guide_canvas.winfo_exists():
+            delta = int(-1 * (event.delta / 120)) if abs(event.delta) >= 120 else (-1 if event.delta > 0 else 1)
+            self._guide_canvas.yview_scroll(delta, "units")
+
+    def _toggle_theme(self) -> None:
+        new_theme = "light" if self.theme_name == "dark" else "dark"
+        self.theme_name = _apply_theme_colors(new_theme)
+        _save_theme_pref(self.theme_name)
+        if hasattr(self, "guide_prov_var"):
+            self._guide_prov_selected = self.guide_prov_var.get()
+        if hasattr(self, "log_text") and self.log_text.winfo_exists():
+            self._last_logs_text = self.log_text.get("1.0", tk.END).rstrip("\n")
+        for bar in (
+            getattr(self, "dash_cf_shimmer", None),
+            getattr(self, "dash_caddy_shimmer", None),
+            getattr(self, "dash_dom_shimmer", None),
+        ):
+            if bar is not None:
+                bar.stop()
+        self.configure(bg=BG)
+        self._setup_ttk_style()
+        prev_status = self.status_var.get() if hasattr(self, "status_var") else "Ready"
+        prev_width = self.winfo_width()
+        for child in self.winfo_children():
+            child.destroy()
+        self.nav_buttons = {}
+        self.pages = {}
+        self._compact = False
+        self._build_ui()
+        self.status_var.set(prev_status)
+        if prev_width >= 100:
+            self._apply_compact_layout(prev_width < 720)
+        if self.state_data:
+            self._apply_state(self.state_data)
+        if self._last_logs_text is not None:
+            self._restore_logs_view()
+
+    def _restore_logs_view(self) -> None:
+        self.log_text.config(state=tk.NORMAL)
+        self.log_text.delete("1.0", tk.END)
+        self.log_text.insert("1.0", (self._last_logs_text or "") + "\n")
+        self.log_text.see(tk.END)
+        self.log_text.config(state=tk.DISABLED)
+        has_caddy, has_cf, has_port = self._logs_fix_flags
+        for b in (self.fix_caddy_btn, self.fix_cf_btn, self.fix_setup_btn, self.fix_domains_btn):
+            b.pack_forget()
+        if has_caddy or has_port:
+            self.fix_caddy_btn.pack(side=tk.LEFT, padx=(0, 8))
+        if has_cf:
+            self.fix_cf_btn.pack(side=tk.LEFT, padx=(0, 8))
+            self.fix_setup_btn.pack(side=tk.LEFT, padx=(0, 8))
+        if has_port:
+            self.fix_domains_btn.pack(side=tk.LEFT)
 
     def _apply_window_icon(self) -> None:
         try:
-            ico = resource_path("assets/zeroport.ico")
-            if core.IS_WIN and ico.exists():
-                self.iconbitmap(default=str(ico))
-            png = resource_path("assets/zeroport-64.png")
-            if png.exists():
-                self._icon_img = tk.PhotoImage(file=str(png))
-                self.iconphoto(True, self._icon_img)
+            ico = resource_path("assets/zeroport-64.png")
+            if ico.exists():
+                img = tk.PhotoImage(file=str(ico))
+                self.iconphoto(True, img)
+                self._icon_img = img
         except Exception:
             pass
 
@@ -160,984 +467,972 @@ class HostManagerApp(tk.Tk):
             fieldbackground=CARD,
             borderwidth=0,
             rowheight=32,
-            font=("TkDefaultFont", 11),
         )
         style.configure(
             "Dark.Treeview.Heading",
-            background=CARD,
+            background=BTN_BG,
             foreground=MUTED,
             borderwidth=0,
+            relief="flat",
             font=("TkDefaultFont", 10, "bold"),
         )
-        style.map("Dark.Treeview", background=[("selected", "#1e293b")], foreground=[("selected", "#ffffff")])
+        style.map(
+            "Dark.Treeview",
+            background=[("selected", ACCENT)],
+            foreground=[("selected", "#ffffff")],
+        )
         style.configure(
             "Dark.TCombobox",
             fieldbackground=INPUT_BG,
             background=BTN_BG,
             foreground=TEXT,
             arrowcolor=TEXT,
-            bordercolor=BORDER,
+            borderwidth=1,
         )
-        style.configure(
-            "Dark.Horizontal.TProgressbar",
-            troughcolor=INPUT_BG,
-            background=ACCENT,
-            bordercolor=BORDER,
-            lightcolor=ACCENT,
-            darkcolor=ACCENT,
-            thickness=8,
+        style.map(
+            "Dark.TCombobox",
+            fieldbackground=[("readonly", INPUT_BG)],
+            foreground=[("readonly", TEXT)],
+            background=[("readonly", BTN_BG)],
+            selectbackground=[("readonly", ACCENT)],
+            selectforeground=[("readonly", "#ffffff")],
         )
-        style.configure("Dark.TNotebook", background=CARD, borderwidth=0)
-        style.configure(
-            "Dark.TNotebook.Tab",
-            background=BTN_BG,
-            foreground=MUTED,
-            padding=(12, 5),
-            font=("TkDefaultFont", 10, "bold"),
-        )
-        style.map("Dark.TNotebook.Tab", background=[("selected", INPUT_BG)], foreground=[("selected", TEXT)])
+        self.option_add("*TCombobox*Listbox.background", CARD)
+        self.option_add("*TCombobox*Listbox.foreground", TEXT)
+        self.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
+        self.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
 
     def _build_ui(self) -> None:
-        # Scrollable main canvas
-        canvas = tk.Canvas(self, bg=BG, highlightthickness=0)
-        scrollbar = ttk.Scrollbar(self, orient=tk.VERTICAL, command=canvas.yview)
-        self.main = tk.Frame(canvas, bg=BG, padx=26, pady=22)
-        self.main.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas_win = canvas.create_window((0, 0), window=self.main, anchor="nw")
-        self._canvas = canvas
-        self._canvas_win = canvas_win
-        canvas.bind("<Configure>", self._on_canvas_configure)
-        canvas.configure(yscrollcommand=scrollbar.set)
-        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        self.bind_all("<MouseWheel>", self._on_mousewheel)
-        self.bind_all("<Button-4>", lambda _e: self._scroll_canvas(-1))
-        self.bind_all("<Button-5>", lambda _e: self._scroll_canvas(1))
+        # Root layout: top area (sidebar + content) + bottom status bar
+        main_area = tk.Frame(self, bg=BG)
+        main_area.pack(fill=tk.BOTH, expand=True)
 
-        # Header
-        hdr = tk.Frame(self.main, bg=BG)
-        hdr.pack(fill=tk.X, pady=(0, 20))
-        left_hdr = tk.Frame(hdr, bg=BG)
-        left_hdr.pack(side=tk.LEFT)
+        # Sidebar
+        self.sidebar = tk.Frame(main_area, bg=SIDEBAR_BG, width=190, padx=14, pady=18)
+        self.sidebar.pack(side=tk.LEFT, fill=tk.Y)
+        self.sidebar.pack_propagate(False)
+        sidebar = self.sidebar
+
+        # Brand
+        brand = tk.Frame(sidebar, bg=SIDEBAR_BG)
+        brand.pack(fill=tk.X, pady=(0, 22))
         try:
-            logo_png = resource_path("assets/zeroport-40.png")
-            if logo_png.exists():
-                self._logo_img = tk.PhotoImage(file=str(logo_png))
-                tk.Label(left_hdr, image=self._logo_img, bg=BG).pack(side=tk.LEFT, padx=(0, 12))
+            ico = resource_path("assets/zeroport-40.png")
+            if ico.exists():
+                self._sidebar_logo = tk.PhotoImage(file=str(ico))
+                tk.Label(brand, image=self._sidebar_logo, bg=SIDEBAR_BG).pack(side=tk.LEFT, padx=(0, 8))
         except Exception:
             pass
-        title_col = tk.Frame(left_hdr, bg=BG)
-        title_col.pack(side=tk.LEFT)
         tk.Label(
-            title_col,
+            brand,
             text="ZeroPort",
-            bg=BG,
+            bg=SIDEBAR_BG,
             fg=TEXT,
-            font=("TkDefaultFont", 23, "bold"),
-        ).pack(anchor=tk.W)
-        self.subtitle_lbl = tk.Label(
-            title_col,
-            text="Hosting dashboard  ·  Caddy + Cloudflare Tunnel",
+            font=("TkDefaultFont", 16, "bold"),
+            anchor="w",
+        ).pack(side=tk.LEFT)
+
+        # Nav items
+        for key, label in [
+            ("dashboard", "Dashboard"),
+            ("domains", "Domains"),
+            ("services", "Services"),
+            ("logs", "Logs"),
+            ("guide", "Setup Guide"),
+        ]:
+            btn = tk.Label(
+                sidebar,
+                text=label,
+                bg=SIDEBAR_BG,
+                fg=MUTED,
+                font=("TkDefaultFont", 11),
+                anchor="w",
+                padx=14,
+                pady=9,
+                cursor="hand2",
+            )
+            btn.pack(fill=tk.X, pady=2)
+            btn.bind("<Button-1>", lambda _e, k=key: self._switch_page(k))
+            self.nav_buttons[key] = btn
+
+        # Theme toggle & Refresh status at bottom of sidebar
+        refresh_wrap = tk.Frame(sidebar, bg=SIDEBAR_BG)
+        refresh_wrap.pack(side=tk.BOTTOM, fill=tk.X)
+        theme_label = "☀ Light mode" if self.theme_name == "dark" else "🌙 Dark mode"
+        self.theme_btn = make_button(refresh_wrap, theme_label, self._toggle_theme, padx=12, pady=6)
+        self.theme_btn.pack(fill=tk.X, pady=(0, 8))
+        make_button(refresh_wrap, "Refresh status", self.refresh_state, padx=12, pady=6).pack(fill=tk.X)
+
+        # Vertical divider
+        tk.Frame(main_area, bg=BORDER, width=1).pack(side=tk.LEFT, fill=tk.Y)
+
+        # Content container
+        self.content = tk.Frame(main_area, bg=BG, padx=26, pady=22)
+        self.content.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        self._build_dashboard_page()
+        self._build_domains_page()
+        self._build_services_page()
+        self._build_logs_page()
+        self._build_guide_page()
+        for page in self.pages.values():
+            page.place(relx=0, rely=0, relwidth=1, relheight=1)
+
+        # Bottom status bar
+        tk.Frame(self, bg=BORDER, height=1).pack(fill=tk.X)
+        status_bar = tk.Frame(self, bg=BG, padx=12, pady=4)
+        status_bar.pack(fill=tk.X)
+        self.status_var = tk.StringVar(value="Ready")
+        tk.Label(
+            status_bar,
+            textvariable=self.status_var,
             bg=BG,
             fg=MUTED,
-            font=("TkDefaultFont", 11),
+            font=("TkDefaultFont", 9),
+            anchor="w",
+        ).pack(side=tk.LEFT)
+
+        self._switch_page(self.current_page)
+
+    def _on_resize(self, event) -> None:
+        if event.widget is not self:
+            return
+        compact = event.width < 720
+        if compact == self._compact:
+            return
+        self._apply_compact_layout(compact)
+
+    def _apply_compact_layout(self, compact: bool) -> None:
+        self._compact = compact
+        self.sidebar.config(width=136 if compact else 190)
+
+        if compact:
+            for i in range(3):
+                self.dash_cards_row.columnconfigure(i, weight=1 if i == 0 else 0, uniform="")
+            self.c1_outer.grid(row=0, column=0, sticky="ew", padx=0, pady=(0, 8))
+            self.c2_outer.grid(row=1, column=0, sticky="ew", padx=0, pady=(0, 8))
+            self.c3_outer.grid(row=2, column=0, sticky="ew", padx=0, pady=0)
+
+            for i in range(4):
+                self.dom_btn_bar.columnconfigure(i, weight=1 if i < 2 else 0, uniform="dom_btns" if i < 2 else "")
+            self.add_dom_btn.grid(row=0, column=0, sticky="ew", padx=(0, 4), pady=(0, 6))
+            self.open_site_btn.grid(row=0, column=1, sticky="ew", padx=(4, 0), pady=(0, 6))
+            self.copy_dns_btn.grid(row=1, column=0, sticky="ew", padx=(0, 4))
+            self.remove_dom_btn.grid(row=1, column=1, sticky="ew", padx=(4, 0))
+        else:
+            for i in range(3):
+                self.dash_cards_row.columnconfigure(i, weight=1, uniform="dash_cards")
+            self.c1_outer.grid(row=0, column=0, sticky="nsew", padx=(0, 10), pady=0)
+            self.c2_outer.grid(row=0, column=1, sticky="nsew", padx=5, pady=0)
+            self.c3_outer.grid(row=0, column=2, sticky="nsew", padx=(10, 0), pady=0)
+
+            for i in range(4):
+                self.dom_btn_bar.columnconfigure(i, weight=1, uniform="dom_btns")
+            self.add_dom_btn.grid(row=0, column=0, sticky="ew", padx=(0, 6), pady=0)
+            self.open_site_btn.grid(row=0, column=1, sticky="ew", padx=6, pady=0)
+            self.copy_dns_btn.grid(row=0, column=2, sticky="ew", padx=6, pady=0)
+            self.remove_dom_btn.grid(row=0, column=3, sticky="ew", padx=(6, 0), pady=0)
+
+    def _switch_page(self, key: str) -> None:
+        self.current_page = key
+        self.pages[key].tkraise()
+        for k, btn in self.nav_buttons.items():
+            if k == key:
+                btn.config(bg=ACCENT, fg="#ffffff", font=("TkDefaultFont", 11, "bold"))
+            else:
+                btn.config(bg=SIDEBAR_BG, fg=MUTED, font=("TkDefaultFont", 11))
+        if key == "logs":
+            self._load_logs()
+
+    # ---------------- Dashboard ----------------
+    def _build_dashboard_page(self) -> None:
+        page = tk.Frame(self.content, bg=BG)
+        self.pages["dashboard"] = page
+
+        tk.Label(
+            page, text="Dashboard", bg=BG, fg=TEXT, font=("TkDefaultFont", 18, "bold"), anchor="w"
+        ).pack(fill=tk.X)
+        tk.Label(
+            page,
+            text="Local services and tunnel overview",
+            bg=BG,
+            fg=MUTED,
+            font=("TkDefaultFont", 10),
+            anchor="w",
+        ).pack(fill=tk.X, pady=(2, 18))
+
+        self.dash_cards_row = tk.Frame(page, bg=BG)
+        self.dash_cards_row.pack(fill=tk.X)
+        cards_row = self.dash_cards_row
+        for i in range(3):
+            cards_row.columnconfigure(i, weight=1, uniform="dash_cards")
+
+        # Card 1: Cloudflare Tunnel
+        self.c1_outer, c1 = make_card(cards_row)
+        c1_outer = self.c1_outer
+        c1_outer.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        tk.Label(c1, text="Cloudflare Tunnel", bg=CARD, fg=TEXT, font=("TkDefaultFont", 10, "bold"), anchor="w").pack(fill=tk.X)
+        self.dash_cf_shimmer = ShimmerBar(c1, width=140, height=18)
+        self.dash_cf_status = tk.Label(c1, text="● Checking...", bg=CARD, fg=MUTED, font=("TkDefaultFont", 13, "bold"), anchor="w")
+        self.dash_cf_sub = tk.Label(c1, text="", bg=CARD, fg=MUTED, font=("TkDefaultFont", 9), anchor="w")
+
+        # Card 2: Caddy web server
+        self.c2_outer, c2 = make_card(cards_row)
+        c2_outer = self.c2_outer
+        c2_outer.grid(row=0, column=1, sticky="nsew", padx=5)
+        tk.Label(c2, text="Caddy web server", bg=CARD, fg=TEXT, font=("TkDefaultFont", 10, "bold"), anchor="w").pack(fill=tk.X)
+        self.dash_caddy_shimmer = ShimmerBar(c2, width=140, height=18)
+        self.dash_caddy_status = tk.Label(c2, text="● Checking...", bg=CARD, fg=MUTED, font=("TkDefaultFont", 13, "bold"), anchor="w")
+        self.dash_caddy_sub = tk.Label(c2, text="", bg=CARD, fg=MUTED, font=("TkDefaultFont", 9), anchor="w")
+
+        # Card 3: Domains
+        self.c3_outer, c3 = make_card(cards_row)
+        c3_outer = self.c3_outer
+        c3_outer.grid(row=0, column=2, sticky="nsew", padx=(10, 0))
+        tk.Label(c3, text="Domains", bg=CARD, fg=TEXT, font=("TkDefaultFont", 10, "bold"), anchor="w").pack(fill=tk.X)
+        self.dash_dom_shimmer = ShimmerBar(c3, width=90, height=18)
+        self.dash_dom_count = tk.Label(c3, text="0", bg=CARD, fg=TEXT, font=("TkDefaultFont", 15, "bold"), anchor="w")
+        self.dash_dom_sub = tk.Label(c3, text="published hostnames", bg=CARD, fg=MUTED, font=("TkDefaultFont", 9), anchor="w")
+
+        # Action buttons below cards
+        self.dash_actions = tk.Frame(page, bg=BG)
+        self.dash_actions.pack(fill=tk.X, pady=(16, 0))
+        self.install_missing_btn = make_button(
+            self.dash_actions, "Install missing tools", self._install_missing_tools, variant="primary"
         )
-        self.subtitle_lbl.pack(anchor=tk.W, pady=(2, 0))
-        hdr_btns = tk.Frame(hdr, bg=BG)
-        hdr_btns.pack(side=tk.RIGHT, anchor=tk.N)
-        self.install_both_btn = make_button(hdr_btns, "⬇ Install Both", self._install_both, variant="primary", compact_text="⬇")
-        self.install_both_btn.pack(side=tk.LEFT, padx=(0, 6))
-        self.cmds_btn = make_button(hdr_btns, "⌘ Commands", self._show_commands, compact_text="⌘")
-        self.cmds_btn.pack(side=tk.LEFT, padx=(0, 6))
-        b_ref = make_button(hdr_btns, "↻ Refresh", self.refresh_state, compact_text="↻")
-        b_ref.pack(side=tk.LEFT)
-        self._responsive_buttons.extend([self.install_both_btn, self.cmds_btn, b_ref])
-
-        # Alert banner (hidden by default)
-        self._last_alert_msg = ""
-        self.alert_frame = tk.Frame(self.main, bg=GREEN_BG, padx=12, pady=8)
-        self.alert_lbl = tk.Label(self.alert_frame, text="", bg=GREEN_BG, fg=TEXT, anchor=tk.W, justify=tk.LEFT, wraplength=760)
-        self.alert_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        self.alert_copy_btn = make_button(self.alert_frame, "📋 Copy Error", self._copy_alert, variant="danger", padx=8, pady=2, compact_text="📋")
-        self._responsive_buttons.append(self.alert_copy_btn)
-
-        # Services responsive grid
-        self.svc_grid = tk.Frame(self.main, bg=BG)
-        tk.Frame(self.main, bg=ACCENT, height=2).pack(fill=tk.X, pady=(0, 18))
-        tk.Label(self.main, text="SERVICE CONTROL", bg=BG, fg=CODE_FG,
-                 font=("TkDefaultFont", 10, "bold"), anchor=tk.W).pack(fill=tk.X, pady=(0, 8))
-        self.svc_grid.pack(fill=tk.X, pady=(0, 16))
-
-        # Caddy card
-        self.c_outer, c_card = make_card(self.svc_grid)
-        c_top = tk.Frame(c_card, bg=CARD)
-        c_top.pack(fill=tk.X)
-        tk.Label(c_top, text="Caddy Web Server", bg=CARD, fg=TEXT, font=("TkDefaultFont", 14, "bold")).pack(side=tk.LEFT)
-        self.caddy_badge = tk.Label(c_top, text="● Checking", bg=RED_BG, fg=RED_FG, padx=8, pady=2, font=("TkDefaultFont", 9, "bold"))
-        self.caddy_badge.pack(side=tk.RIGHT)
-        self.caddy_ver_lbl = tk.Label(c_card, text="Checking binary...", bg=CARD, fg=MUTED, anchor=tk.W, justify=tk.LEFT, wraplength=400, font=("TkDefaultFont", 10))
-        self.caddy_ver_lbl.pack(fill=tk.X, pady=(6, 10))
-        c_btns = tk.Frame(c_card, bg=CARD)
-        c_btns.pack(fill=tk.X)
-        self.caddy_inst_btn = make_button(c_btns, "⬇ Install", lambda: self._install("caddy"), compact_text="⬇")
-        self.caddy_inst_btn.pack(side=tk.LEFT, padx=(0, 6))
-        c_rst = make_button(c_btns, "↻ Restart", lambda: self._svc("caddy", "restart"), compact_text="↻")
-        c_rst.pack(side=tk.LEFT, padx=(0, 6))
-        c_stp = make_button(c_btns, "⏹ Stop", lambda: self._svc("caddy", "stop"), compact_text="⏹")
-        c_stp.pack(side=tk.LEFT, padx=(0, 6))
-        c_log = make_button(c_btns, "📄 Logs", lambda: self._show_logs("caddy"), compact_text="📄")
-        c_log.pack(side=tk.LEFT, padx=(0, 6))
-        self.caddy_rem_btn = make_button(c_btns, "🗑 Remove", lambda: self._remove_pkg("caddy"), variant="danger", compact_text="🗑")
-        self.caddy_rem_btn.pack(side=tk.LEFT)
-        self._responsive_buttons.extend([self.caddy_inst_btn, c_rst, c_stp, c_log, self.caddy_rem_btn])
-
-        # Cloudflared card
-        self.f_outer, f_card = make_card(self.svc_grid)
-        f_top = tk.Frame(f_card, bg=CARD)
-        f_top.pack(fill=tk.X)
-        tk.Label(f_top, text="Cloudflare Tunnel", bg=CARD, fg=TEXT, font=("TkDefaultFont", 14, "bold")).pack(side=tk.LEFT)
-        self.cf_badge = tk.Label(f_top, text="● Checking", bg=RED_BG, fg=RED_FG, padx=8, pady=2, font=("TkDefaultFont", 9, "bold"))
-        self.cf_badge.pack(side=tk.RIGHT)
-        self.cf_ver_lbl = tk.Label(f_card, text="Checking binary...", bg=CARD, fg=MUTED, anchor=tk.W, justify=tk.LEFT, wraplength=400, font=("TkDefaultFont", 10))
-        self.cf_ver_lbl.pack(fill=tk.X, pady=(6, 10))
-        f_btns = tk.Frame(f_card, bg=CARD)
-        f_btns.pack(fill=tk.X)
-        self.cf_inst_btn = make_button(f_btns, "⬇ Install", lambda: self._install("cloudflared"), compact_text="⬇")
-        self.cf_inst_btn.pack(side=tk.LEFT, padx=(0, 6))
-        f_rst = make_button(f_btns, "↻ Restart", lambda: self._svc("cloudflared", "restart"), compact_text="↻")
-        f_rst.pack(side=tk.LEFT, padx=(0, 6))
-        f_stp = make_button(f_btns, "⏹ Stop", lambda: self._svc("cloudflared", "stop"), compact_text="⏹")
-        f_stp.pack(side=tk.LEFT, padx=(0, 6))
-        f_log = make_button(f_btns, "📄 Logs", lambda: self._show_logs("cloudflared"), compact_text="📄")
-        f_log.pack(side=tk.LEFT, padx=(0, 6))
-        self.cf_rem_btn = make_button(f_btns, "🗑 Remove", lambda: self._remove_pkg("cloudflared"), variant="danger", compact_text="🗑")
-        self.cf_rem_btn.pack(side=tk.LEFT)
-        self._responsive_buttons.extend([self.cf_inst_btn, f_rst, f_stp, f_log, self.cf_rem_btn])
-
-        # Tunnel CNAME card
-        t_outer, t_card = make_card(self.main)
-        t_outer.pack(fill=tk.X, pady=(0, 12))
-        t_top = tk.Frame(t_card, bg=CARD)
-        t_top.pack(fill=tk.X, pady=(0, 6))
-        tk.Label(t_top, text="Tunnel connection", bg=CARD, fg=TEXT, font=("TkDefaultFont", 14, "bold")).pack(side=tk.LEFT)
-        t_actions = tk.Frame(t_top, bg=CARD)
-        t_actions.pack(side=tk.RIGHT)
-        self.tunnel_setup_btn = make_button(t_actions, "🔑 Login & Setup Tunnel", self._setup_tunnel, variant="primary", compact_text="🔑")
-        b_copy_cname = make_button(t_actions, "📋 Copy Target", self._copy_cname, compact_text="📋")
-        b_copy_cname.pack(side=tk.RIGHT)
-        self._responsive_buttons.extend([self.tunnel_setup_btn, b_copy_cname])
-        self.t_line = tk.Frame(t_card, bg=CARD)
-        self.t_line.pack(fill=tk.X)
-        self.t_hint_lbl = tk.Label(self.t_line, text="DNS target  ·  Cloudflare CNAME", bg=CARD, fg=MUTED, anchor=tk.W, justify=tk.LEFT, font=("TkDefaultFont", 11))
-        self.t_hint_lbl.pack(side=tk.LEFT)
-        self.t_cname_lbl = tk.Label(self.t_line, textvariable=self.cname_var, bg=INPUT_BG, fg=CODE_FG, padx=8, pady=2, font=("TkFixedFont", 11))
-        self.t_cname_lbl.pack(side=tk.LEFT)
-
-        # Add Domain card
-        a_outer, a_card = make_card(self.main)
-        a_outer.pack(fill=tk.X, pady=(0, 12))
-        tk.Label(a_card, text="Publish a domain", bg=CARD, fg=TEXT, font=("TkDefaultFont", 14, "bold")).pack(anchor=tk.W, pady=(0, 10))
-
-        self.form_row = tk.Frame(a_card, bg=CARD)
-        self.form_row.pack(fill=tk.X, pady=(0, 10))
-
-        # Col 0: Domain Name
-        self.c0 = tk.Frame(self.form_row, bg=CARD)
-        tk.Label(self.c0, text="Domain name", bg=CARD, fg=MUTED, font=("TkDefaultFont", 10)).pack(anchor=tk.W, pady=(0, 4))
-        tk.Entry(self.c0, textvariable=self.domain_var, bg=INPUT_BG, fg=TEXT, insertbackground=TEXT, relief=tk.FLAT, highlightthickness=1, highlightbackground=BORDER, font=("TkDefaultFont", 11)).pack(fill=tk.X, ipady=6)
-
-        # Col 1: Subdomain (optional)
-        self.c_sub = tk.Frame(self.form_row, bg=CARD)
-        tk.Label(self.c_sub, text="Subdomain (optional)", bg=CARD, fg=MUTED, font=("TkDefaultFont", 10)).pack(anchor=tk.W, pady=(0, 4))
-        self.subdomain_entry = tk.Entry(self.c_sub, textvariable=self.subdomain_var, bg=INPUT_BG, fg=TEXT, insertbackground=TEXT, relief=tk.FLAT, highlightthickness=1, highlightbackground=BORDER, font=("TkDefaultFont", 11))
-        self.subdomain_entry.pack(fill=tk.X, ipady=6)
-
-        # Col 2: Target Type
-        self.c1 = tk.Frame(self.form_row, bg=CARD)
-        tk.Label(self.c1, text="Target type", bg=CARD, fg=MUTED, font=("TkDefaultFont", 10)).pack(anchor=tk.W, pady=(0, 4))
-        mode_cb = ttk.Combobox(
-            self.c1,
-            textvariable=self.mode_var,
-            values=["Static Website Folder (auto-port)", "Local App Port (Node / Python / Docker)"],
-            state="readonly",
-            style="Dark.TCombobox",
+        self.setup_tunnel_btn = make_button(
+            self.dash_actions, "Login & Setup Tunnel", self._setup_tunnel, variant="primary"
         )
-        mode_cb.pack(fill=tk.X, ipady=4)
-        mode_cb.bind("<<ComboboxSelected>>", lambda _e: self._toggle_mode())
 
-        # Col 3: Folder Path or Port
-        self.c2 = tk.Frame(self.form_row, bg=CARD)
-        self.target_lbl = tk.Label(self.c2, text="Folder path (optional)", bg=CARD, fg=MUTED, font=("TkDefaultFont", 10))
-        self.target_lbl.pack(anchor=tk.W, pady=(0, 4))
-        self.folder_row = tk.Frame(self.c2, bg=CARD)
-        self.folder_row.pack(fill=tk.X)
-        tk.Entry(self.folder_row, textvariable=self.folder_var, bg=INPUT_BG, fg=TEXT, insertbackground=TEXT, relief=tk.FLAT, highlightthickness=1, highlightbackground=BORDER, font=("TkDefaultFont", 11)).pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=6, padx=(0, 6))
-        b_browse = make_button(self.folder_row, "📁 Browse", self._browse_folder, padx=8, pady=4, compact_text="📁")
-        b_browse.pack(side=tk.RIGHT)
-        self._responsive_buttons.append(b_browse)
+    # ---------------- Domains ----------------
+    def _build_domains_page(self) -> None:
+        page = tk.Frame(self.content, bg=BG)
+        self.pages["domains"] = page
 
-        self.port_entry = tk.Entry(self.c2, textvariable=self.port_var, bg=INPUT_BG, fg=TEXT, insertbackground=TEXT, relief=tk.FLAT, highlightthickness=1, highlightbackground=BORDER, font=("TkDefaultFont", 11))
+        tk.Label(
+            page, text="Domains", bg=BG, fg=TEXT, font=("TkDefaultFont", 18, "bold"), anchor="w"
+        ).pack(fill=tk.X)
+        tk.Label(
+            page,
+            text="Publish a static folder or a local application through your tunnel.",
+            bg=BG,
+            fg=MUTED,
+            font=("TkDefaultFont", 10),
+            anchor="w",
+        ).pack(fill=tk.X, pady=(2, 8))
 
-        # Checkbox + Submit
-        tk.Checkbutton(
-            a_card,
-            text="Also route www. subdomain",
-            variable=self.www_var,
+        self.domains_empty_lbl = tk.Label(
+            page,
+            text='No domains yet. Select "Add domain" to publish your first site.',
+            bg=BG,
+            fg=MUTED,
+            font=("TkDefaultFont", 10),
+            anchor="w",
+        )
+        self.domains_shimmer = ShimmerBar(page, width=260, height=14, bg=BG)
+
+        table_wrap = tk.Frame(page, bg=BORDER, padx=1, pady=1)
+        table_wrap.pack(fill=tk.BOTH, expand=True, pady=(8, 14))
+        self.domains_tree = ttk.Treeview(
+            table_wrap,
+            columns=("hostname", "service", "type"),
+            show="headings",
+            style="Dark.Treeview",
+            selectmode="browse",
+        )
+        self.domains_tree.heading("hostname", text="Hostname")
+        self.domains_tree.heading("service", text="Local service")
+        self.domains_tree.heading("type", text="Type")
+        self.domains_tree.column("hostname", width=240, anchor="w")
+        self.domains_tree.column("service", width=260, anchor="w")
+        self.domains_tree.column("type", width=160, anchor="w")
+        self.domains_tree.pack(fill=tk.BOTH, expand=True)
+
+        self.dom_btn_bar = tk.Frame(page, bg=BG)
+        self.dom_btn_bar.pack(fill=tk.X)
+        btn_bar = self.dom_btn_bar
+        for i in range(4):
+            btn_bar.columnconfigure(i, weight=1, uniform="dom_btns")
+
+        self.add_dom_btn = make_button(btn_bar, "Add domain", self._open_add_domain, variant="primary")
+        self.open_site_btn = make_button(btn_bar, "Open site", self._open_selected_site)
+        self.copy_dns_btn = make_button(btn_bar, "Copy DNS target", self._copy_cname)
+        self.remove_dom_btn = make_button(btn_bar, "Remove selected", self._remove_selected_domain)
+
+        self.add_dom_btn.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.open_site_btn.grid(row=0, column=1, sticky="ew", padx=6)
+        self.copy_dns_btn.grid(row=0, column=2, sticky="ew", padx=6)
+        self.remove_dom_btn.grid(row=0, column=3, sticky="ew", padx=(6, 0))
+
+    # ---------------- Services ----------------
+    def _build_services_page(self) -> None:
+        page = tk.Frame(self.content, bg=BG)
+        self.pages["services"] = page
+
+        tk.Label(
+            page, text="Services", bg=BG, fg=TEXT, font=("TkDefaultFont", 18, "bold"), anchor="w"
+        ).pack(fill=tk.X)
+        tk.Label(
+            page,
+            text="Control the local Caddy and Cloudflare processes.",
+            bg=BG,
+            fg=MUTED,
+            font=("TkDefaultFont", 10),
+            anchor="w",
+        ).pack(fill=tk.X, pady=(2, 18))
+
+        self.svc_widgets = {}
+        for key, title in [("caddy", "Caddy web server"), ("cloudflared", "Cloudflare Tunnel")]:
+            tk.Label(page, text=title, bg=BG, fg=TEXT, font=("TkDefaultFont", 10, "bold"), anchor="w").pack(
+                fill=tk.X, pady=(0, 6)
+            )
+            outer, inner = make_card(page, padx=16, pady=14)
+            outer.pack(fill=tk.X, pady=(0, 16))
+
+            status_lbl = tk.Label(inner, text="● Stopped", bg=CARD, fg=TEXT, font=("TkDefaultFont", 10), anchor="w")
+            status_lbl.pack(fill=tk.X, pady=(0, 10))
+
+            row = tk.Frame(inner, bg=CARD)
+            row.pack(fill=tk.X)
+            for i in range(5):
+                row.columnconfigure(i, weight=1, uniform=f"svc_{key}")
+
+            start_b = make_button(row, "Start", lambda k=key: self._svc(k, "start"))
+            stop_b = make_button(row, "Stop", lambda k=key: self._svc(k, "stop"))
+            restart_b = make_button(row, "Restart", lambda k=key: self._svc(k, "restart"))
+            inst_b = make_button(row, "Install", lambda k=key: self._install_pkg(k), variant="primary")
+            rem_b = make_button(row, "Remove", lambda k=key: self._remove_pkg(k))
+
+            start_b.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+            stop_b.grid(row=0, column=1, sticky="ew", padx=6)
+            restart_b.grid(row=0, column=2, sticky="ew", padx=6)
+            inst_b.grid(row=0, column=3, sticky="ew", padx=6)
+            rem_b.grid(row=0, column=4, sticky="ew", padx=(6, 0))
+
+            self.svc_widgets[key] = (status_lbl, start_b, stop_b, restart_b, inst_b, rem_b)
+
+        self.emergency_stop_btn = make_button(
+            page, "Emergency Stop All", self._emergency_stop_all
+        )
+        self.emergency_stop_btn.pack(fill=tk.X, pady=(6, 0))
+
+    # ---------------- Logs ----------------
+    def _build_logs_page(self) -> None:
+        page = tk.Frame(self.content, bg=BG)
+        self.pages["logs"] = page
+
+        tk.Label(
+            page, text="Logs", bg=BG, fg=TEXT, font=("TkDefaultFont", 18, "bold"), anchor="w"
+        ).pack(fill=tk.X)
+        tk.Label(
+            page,
+            text="Runtime output and diagnostics.",
+            bg=BG,
+            fg=MUTED,
+            font=("TkDefaultFont", 10),
+            anchor="w",
+        ).pack(fill=tk.X, pady=(2, 12))
+
+        wrap = tk.Frame(page, bg=BORDER, padx=1, pady=1)
+        wrap.pack(fill=tk.BOTH, expand=True)
+        self.log_text = tk.Text(
+            wrap,
+            width=1,
+            height=1,
             bg=CARD,
             fg=TEXT,
-            selectcolor=INPUT_BG,
-            activebackground=CARD,
-            activeforeground=TEXT,
-            font=("TkDefaultFont", 11),
-        ).pack(anchor=tk.W, pady=(0, 10))
-
-        sub_row = tk.Frame(a_card, bg=CARD)
-        sub_row.pack(fill=tk.X)
-        make_button(sub_row, "＋ Add Domain & Route Tunnel", self._add_domain, variant="primary", padx=14, pady=6).pack(side=tk.LEFT)
-
-        # Configured Domains card
-        d_outer, d_card = make_card(self.main)
-        d_outer.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
-        d_hdr = tk.Frame(d_card, bg=CARD)
-        d_hdr.pack(fill=tk.X, pady=(0, 8))
-        tk.Label(d_hdr, text="Configured domains", bg=CARD, fg=TEXT, font=("TkDefaultFont", 14, "bold")).pack(side=tk.LEFT)
-
-        self.domains_table = tk.Frame(d_card, bg=CARD)
-        self.domains_table.pack(fill=tk.BOTH, expand=True)
-
-        # Progress bar (hidden when idle)
-        self._install_cancels: dict[str, threading.Event] = {}
-        self.progress_frame = tk.Frame(self.main, bg=CARD, padx=12, pady=8, highlightthickness=1, highlightbackground=BORDER)
-        self.single_progress_box = tk.Frame(self.progress_frame, bg=CARD)
-        single_top = tk.Frame(self.single_progress_box, bg=CARD)
-        single_top.pack(fill=tk.X, pady=(0, 5))
-        self.progress_lbl = tk.Label(single_top, text="", bg=CARD, fg=TEXT, anchor=tk.W, font=("TkDefaultFont", 10, "bold"))
-        self.progress_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        self.single_stop_btn = make_button(single_top, "⏹ Stop", lambda: self._stop_install(None), variant="danger", padx=8, pady=2)
-        self.single_stop_btn.pack(side=tk.RIGHT, padx=(8, 0))
-        self.progress_bar = ttk.Progressbar(
-            self.single_progress_box,
-            style="Dark.Horizontal.TProgressbar",
-            orient=tk.HORIZONTAL,
-            mode="determinate",
-            maximum=100,
+            font=("Menlo" if sys.platform == "darwin" else "Consolas", 10),
+            relief="flat",
+            padx=12,
+            pady=10,
+            state=tk.DISABLED,
         )
-        self.progress_bar.pack(fill=tk.X)
+        self.log_text.pack(fill=tk.BOTH, expand=True)
 
-        self.multi_progress_box = tk.Frame(self.progress_frame, bg=CARD)
-        multi_top = tk.Frame(self.multi_progress_box, bg=CARD)
-        multi_top.pack(fill=tk.X, pady=(0, 6))
-        tk.Label(multi_top, text="Installing Caddy & Cloudflared", bg=CARD, fg=MUTED, anchor=tk.W, font=("TkDefaultFont", 10, "bold")).pack(side=tk.LEFT)
-        self.multi_stop_all_btn = make_button(multi_top, "⏹ Stop All", lambda: self._stop_install(None), variant="danger", padx=8, pady=2)
-        self.multi_stop_all_btn.pack(side=tk.RIGHT)
-        self.multi_progress_nb = ttk.Notebook(self.multi_progress_box, style="Dark.TNotebook")
-        self.multi_progress_nb.pack(fill=tk.X)
-        self._pkg_progress: dict[str, dict] = {}
-        for pkg, title in (("caddy", "Caddy"), ("cloudflared", "Cloudflared")):
-            tab = tk.Frame(self.multi_progress_nb, bg=CARD, padx=10, pady=8)
-            tab_top = tk.Frame(tab, bg=CARD)
-            tab_top.pack(fill=tk.X, pady=(0, 5))
-            lbl = tk.Label(tab_top, text=f"Waiting to install {title}...", bg=CARD, fg=TEXT, anchor=tk.W, font=("TkDefaultFont", 10, "bold"))
-            lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
-            stop_btn = make_button(tab_top, "⏹ Stop", lambda p=pkg: self._stop_install(p), variant="danger", padx=8, pady=2)
-            stop_btn.pack(side=tk.RIGHT, padx=(8, 0))
-            bar = ttk.Progressbar(
-                tab,
-                style="Dark.Horizontal.TProgressbar",
-                orient=tk.HORIZONTAL,
-                mode="determinate",
-                maximum=100,
-            )
-            bar.pack(fill=tk.X)
-            self.multi_progress_nb.add(tab, text=title)
-            self._pkg_progress[pkg] = {"tab": tab, "lbl": lbl, "bar": bar, "stop_btn": stop_btn, "title": title}
+        self.logs_fix_bar = tk.Frame(page, bg=BG)
+        self.logs_fix_bar.pack(fill=tk.X, pady=(10, 0))
+        self.fix_caddy_btn = make_button(
+            self.logs_fix_bar, "Restart Caddy", lambda: self._svc("caddy", "restart"), variant="primary"
+        )
+        self.fix_cf_btn = make_button(
+            self.logs_fix_bar, "Restart Tunnel", lambda: self._svc("cloudflared", "restart"), variant="primary"
+        )
+        self.fix_setup_btn = make_button(
+            self.logs_fix_bar, "Setup Tunnel", self._setup_tunnel
+        )
+        self.fix_domains_btn = make_button(
+            self.logs_fix_bar, "Check Domains", lambda: self._switch_page("domains")
+        )
 
-        # Footer status
-        self.status_lbl = tk.Label(self.main, textvariable=self.status_var, bg=BG, fg=MUTED, anchor=tk.W, font=("TkDefaultFont", 10))
-        self.status_lbl.pack(fill=tk.X, pady=(2, 0))
+    # ---------------- Setup Guide ----------------
+    def _build_guide_page(self) -> None:
+        page = tk.Frame(self.content, bg=BG)
+        self.pages["guide"] = page
 
-    def _scroll_canvas(self, units: int) -> None:
-        bbox = self._canvas.bbox("all")
-        if not bbox or (bbox[3] - bbox[1]) <= self._canvas.winfo_height():
-            return
-        self._canvas.yview_scroll(units, "units")
+        tk.Label(
+            page, text="Setup Guide", bg=BG, fg=TEXT, font=("TkDefaultFont", 18, "bold"), anchor="w"
+        ).pack(fill=tk.X)
+        tk.Label(
+            page,
+            text="Keep your domain where you bought it. You only need to let Cloudflare manage its DNS.",
+            bg=BG,
+            fg=MUTED,
+            font=("TkDefaultFont", 10),
+            anchor="w",
+        ).pack(fill=tk.X, pady=(2, 10))
 
-    def _on_mousewheel(self, event) -> None:
-        if isinstance(event.widget, tk.Text):
-            return
-        if core.IS_MAC:
-            units = -int(event.delta) if event.delta else 0
-        else:
-            units = int(-event.delta / 120) if abs(event.delta) >= 120 else (-1 if event.delta > 0 else 1)
-        if units:
-            self._scroll_canvas(units)
+        # Provider selector row
+        prov_row = tk.Frame(page, bg=BG)
+        prov_row.pack(fill=tk.X, pady=(0, 12))
+        tk.Label(
+            prov_row, text="Where did you buy your domain?", bg=BG, fg=TEXT, font=("TkDefaultFont", 10), anchor="w"
+        ).pack(side=tk.LEFT, padx=(0, 12))
 
-    def _on_canvas_configure(self, event) -> None:
-        self._canvas.itemconfigure(self._canvas_win, width=event.width)
-        self._apply_responsive_layout(event.width)
+        providers = {
+            "GoDaddy": "https://www.godaddy.com/help/edit-my-domain-nameservers-664",
+            "Porkbun": "https://kb.porkbun.com/article/22-how-to-change-your-nameservers",
+            "Namecheap": "https://www.namecheap.com/support/knowledgebase/article.aspx/767/10/how-to-change-dns-for-a-domain/",
+            "Hostinger": "https://support.hostinger.com/en/articles/1863967-how-to-change-nameservers-at-hostinger",
+            "Squarespace / Google": "https://support.squarespace.com/hc/en-us/articles/205812348-Advanced-DNS-settings",
+            "Cloudflare": "https://dash.cloudflare.com/",
+        }
+        self.guide_prov_var = tk.StringVar(value=self._guide_prov_selected)
+        prov_combo = ttk.Combobox(
+            prov_row,
+            textvariable=self.guide_prov_var,
+            values=list(providers.keys()),
+            state="readonly",
+            style="Dark.TCombobox",
+            width=26,
+        )
+        prov_combo.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-    def _apply_responsive_layout(self, width: int) -> None:
-        if width <= 1:
-            return
-        compact = width < 700
-        mode = "wide" if width >= 880 else ("medium" if width >= 620 else "small")
+        canvas = tk.Canvas(page, bg=BG, highlightthickness=0, bd=0)
+        self._guide_canvas = canvas
+        scroll_frame = tk.Frame(canvas, bg=BG)
+        scroll_frame.bind(
+            "<Configure>",
+            lambda _e: canvas.configure(scrollregion=canvas.bbox("all")),
+        )
+        win_id = canvas.create_window((0, 0), window=scroll_frame, anchor="nw")
+        canvas.bind("<Configure>", lambda e: canvas.itemconfig(win_id, width=e.width))
+        canvas.pack(fill=tk.BOTH, expand=True)
 
-        # Update dynamic wraplengths
-        inner_w = max(240, width - 80)
-        self.alert_lbl.config(wraplength=max(200, inner_w - 100))
-        card_w = max(220, (inner_w // 2) - 40) if mode == "wide" else max(220, inner_w - 40)
-        self.caddy_ver_lbl.config(wraplength=card_w)
-        self.cf_ver_lbl.config(wraplength=card_w)
-        self.t_hint_lbl.config(wraplength=max(200, inner_w - 20))
-        self.t_cname_lbl.config(wraplength=max(200, inner_w - 20), anchor=tk.W, justify=tk.LEFT)
+        # Step 1
+        tk.Label(
+            scroll_frame, text="Step 1 · Add your domain to Cloudflare", bg=BG, fg=TEXT, font=("TkDefaultFont", 10, "bold"), anchor="w"
+        ).pack(fill=tk.X, pady=(0, 6))
+        s1_outer, s1 = make_card(scroll_frame, padx=16, pady=12)
+        s1_outer.pack(fill=tk.X, pady=(0, 14))
+        tk.Label(
+            s1,
+            text="Create a free account and add your domain. Check that your email (MX) records were copied. Cloudflare then shows two nameservers.",
+            bg=CARD,
+            fg=TEXT,
+            font=("TkDefaultFont", 10),
+            justify=tk.LEFT,
+            anchor="w",
+            wraplength=640,
+        ).pack(fill=tk.X, pady=(0, 10))
+        make_button(s1, "Open Cloudflare", lambda: webbrowser.open("https://dash.cloudflare.com/"), padx=14, pady=6).pack(anchor="w")
 
-        if compact != self._is_compact:
-            self._is_compact = compact
-            for btn in self._responsive_buttons:
-                set_button_compact(btn, compact)
-            for btn in self._domain_buttons:
-                set_button_compact(btn, compact)
+        # Step 2 (dynamic provider)
+        self.guide_step2_lbl = tk.Label(
+            scroll_frame,
+            text=f"Step 2 · Change nameservers at {self.guide_prov_var.get()}",
+            bg=BG,
+            fg=TEXT,
+            font=("TkDefaultFont", 10, "bold"),
+            anchor="w",
+        )
+        self.guide_step2_lbl.pack(fill=tk.X, pady=(0, 6))
+        s2_outer, s2 = make_card(scroll_frame, padx=16, pady=12)
+        s2_outer.pack(fill=tk.X, pady=(0, 14))
+        tk.Label(
+            s2,
+            text="Turn DNSSEC off first, if it is on.\n"
+            "1. Sign in where you bought the domain.\n"
+            "2. Open the domain's settings.\n"
+            "3. Find Nameservers (not \"DNS records\").\n"
+            "4. Replace the old nameservers with the two that Cloudflare gave you, then save.",
+            bg=CARD,
+            fg=TEXT,
+            font=("TkDefaultFont", 10),
+            justify=tk.LEFT,
+            anchor="w",
+            wraplength=640,
+        ).pack(fill=tk.X, pady=(0, 10))
+        make_button(
+            s2,
+            "Open help page",
+            lambda: webbrowser.open(providers.get(self.guide_prov_var.get(), "https://dash.cloudflare.com/")),
+            padx=14,
+            pady=6,
+        ).pack(anchor="w")
 
-        if mode == self._layout_mode:
-            return
-        self._layout_mode = mode
+        def _on_prov_change(_e):
+            self._guide_prov_selected = self.guide_prov_var.get()
+            self.guide_step2_lbl.config(text=f"Step 2 · Change nameservers at {self._guide_prov_selected}")
 
-        # Header subtitle
-        if mode == "small":
-            self.subtitle_lbl.pack_forget()
-        else:
-            self.subtitle_lbl.pack(anchor=tk.W, pady=(2, 0))
+        prov_combo.bind("<<ComboboxSelected>>", _on_prov_change)
 
-        # Service cards grid: 2 columns only on wide (>=880), 1 column on medium/small
-        if mode == "wide":
-            self.svc_grid.columnconfigure(0, weight=1, uniform="svc")
-            self.svc_grid.columnconfigure(1, weight=1, uniform="svc")
-            self.c_outer.grid(row=0, column=0, sticky="nsew", padx=(0, 6), pady=0)
-            self.f_outer.grid(row=0, column=1, sticky="nsew", padx=(6, 0), pady=0)
-        else:
-            self.svc_grid.columnconfigure(0, weight=1, uniform="")
-            self.svc_grid.columnconfigure(1, weight=0, uniform="")
-            self.c_outer.grid(row=0, column=0, sticky="nsew", padx=0, pady=(0, 10))
-            self.f_outer.grid(row=1, column=0, sticky="nsew", padx=0, pady=0)
+        # Step 3
+        tk.Label(
+            scroll_frame, text="Step 3 · Publish from ZeroPort", bg=BG, fg=TEXT, font=("TkDefaultFont", 10, "bold"), anchor="w"
+        ).pack(fill=tk.X, pady=(0, 6))
+        s3_outer, s3 = make_card(scroll_frame, padx=16, pady=12)
+        s3_outer.pack(fill=tk.X, pady=(0, 14))
+        tk.Label(
+            s3,
+            text="Wait until Cloudflare shows the domain as Active (up to 24 hours). Then sign in from the Dashboard and select \"Add domain\". ZeroPort creates the DNS record.",
+            bg=CARD,
+            fg=TEXT,
+            font=("TkDefaultFont", 10),
+            justify=tk.LEFT,
+            anchor="w",
+            wraplength=640,
+        ).pack(fill=tk.X)
 
-        # Tunnel CNAME line
-        self.t_hint_lbl.pack_forget()
-        self.t_cname_lbl.pack_forget()
-        self.t_hint_lbl.pack(anchor=tk.W, pady=(0, 6))
-        self.t_cname_lbl.pack(anchor=tk.W, fill=tk.X)
+        # Extra domains / No DNS record
+        tk.Label(
+            scroll_frame,
+            text='Only for extra domains, or "No DNS record"',
+            bg=BG,
+            fg=TEXT,
+            font=("TkDefaultFont", 10, "bold"),
+            anchor="w",
+        ).pack(fill=tk.X, pady=(0, 6))
+        s4_outer, s4 = make_card(scroll_frame, padx=16, pady=12)
+        s4_outer.pack(fill=tk.X, pady=(0, 14))
+        tk.Label(
+            s4,
+            text="Add this in Cloudflare → DNS, not at the company you bought the domain from.",
+            bg=CARD,
+            fg=TEXT,
+            font=("TkDefaultFont", 10),
+            anchor="w",
+        ).pack(fill=tk.X, pady=(0, 8))
 
-        # Add Domain form grid
-        for col_idx in range(4):
-            self.form_row.columnconfigure(col_idx, weight=0)
-        if mode == "wide":
-            for col_idx, w in enumerate((2, 1, 2, 2)):
-                self.form_row.columnconfigure(col_idx, weight=w)
-            self.c0.grid(row=0, column=0, sticky="ew", padx=(0, 10), pady=0)
-            self.c_sub.grid(row=0, column=1, sticky="ew", padx=(0, 10), pady=0)
-            self.c1.grid(row=0, column=2, sticky="ew", padx=(0, 10), pady=0)
-            self.c2.grid(row=0, column=3, sticky="ew", padx=0, pady=0)
-        elif mode == "medium":
-            self.form_row.columnconfigure(0, weight=1)
-            self.form_row.columnconfigure(1, weight=1)
-            self.c0.grid(row=0, column=0, sticky="ew", padx=(0, 10), pady=(0, 8))
-            self.c_sub.grid(row=0, column=1, sticky="ew", padx=0, pady=(0, 8))
-            self.c1.grid(row=1, column=0, sticky="ew", padx=(0, 10), pady=0)
-            self.c2.grid(row=1, column=1, sticky="ew", padx=0, pady=0)
-        else:
-            self.form_row.columnconfigure(0, weight=1)
-            self.c0.grid(row=0, column=0, sticky="ew", padx=0, pady=(0, 8))
-            self.c_sub.grid(row=1, column=0, sticky="ew", padx=0, pady=(0, 8))
-            self.c1.grid(row=2, column=0, sticky="ew", padx=0, pady=(0, 8))
-            self.c2.grid(row=3, column=0, sticky="ew", padx=0, pady=0)
+        self.guide_cname_var = tk.StringVar(value="Not set up yet")
+        self.guide_tunnel_var = tk.StringVar(value="Not set up yet")
 
-        if self.state_data:
-            self._render_domains_table()
+        for k_txt, v_obj in [
+            ("Type", "CNAME"),
+            ("Name", "@ for the main domain, or www, blog ..."),
+            ("Target", self.guide_cname_var),
+            ("Tunnel ID", self.guide_tunnel_var),
+            ("Proxy status", "Proxied"),
+        ]:
+            r = tk.Frame(s4, bg=CARD)
+            r.pack(fill=tk.X, pady=2)
+            tk.Label(r, text=k_txt, bg=CARD, fg=MUTED, font=("TkDefaultFont", 10), width=13, anchor="w").pack(side=tk.LEFT)
+            if isinstance(v_obj, tk.StringVar):
+                tk.Label(r, textvariable=v_obj, bg=CARD, fg=TEXT, font=("TkDefaultFont", 10), anchor="w").pack(side=tk.LEFT, fill=tk.X, expand=True)
+            else:
+                tk.Label(r, text=v_obj, bg=CARD, fg=TEXT, font=("TkDefaultFont", 10), anchor="w").pack(side=tk.LEFT)
 
-    def _toggle_mode(self) -> None:
-        is_static = self.mode_var.get().startswith("Static")
-        if is_static:
-            self.target_lbl.config(text="Folder path (optional)")
-            self.port_entry.pack_forget()
-            self.folder_row.pack(fill=tk.X)
-        else:
-            self.target_lbl.config(text="Local Port (e.g. 3000, 8000)")
-            self.folder_row.pack_forget()
-            self.port_entry.pack(fill=tk.X, ipady=6)
+        cp_bar = tk.Frame(s4, bg=CARD)
+        cp_bar.pack(fill=tk.X, pady=(10, 0))
+        make_button(cp_bar, "Copy target", lambda: self._copy_text(self.guide_cname_var.get()), padx=14, pady=6).pack(side=tk.LEFT, padx=(0, 8))
+        make_button(cp_bar, "Copy Tunnel ID", lambda: self._copy_text(self.guide_tunnel_var.get()), padx=14, pady=6).pack(side=tk.LEFT)
 
-    def _browse_folder(self) -> None:
-        chosen = filedialog.askdirectory(initialdir=str(core.SITES_DIR))
-        if chosen:
-            self.folder_var.set(chosen)
+    # ---------------- Helpers & Actions ----------------
+    def _format_log_line(self, line: str) -> str | None:
+        s = line.strip()
+        if not s:
+            return None
+        # Skip raw code tracebacks / stack traces
+        if s.startswith(("Traceback ", "File \"", "raise ", "at 0x", "goroutine ", "panic:")):
+            return None
+        if any(tok in s for tok in ("Exception:", "Error:", ".py\", line ", "github.com/")):
+            return None
+        # Parse Caddy JSON logs into readable text
+        if s.startswith("{") and s.endswith("}"):
+            try:
+                import json
+                obj = json.loads(s)
+                level = str(obj.get("level", "info")).upper()
+                msg = obj.get("msg", "")
+                err = obj.get("error", "")
+                if level == "DEBUG":
+                    return None
+                if err:
+                    return f"[{level}] {msg}: {err}" if msg else f"[{level}] {err}"
+                return f"[{level}] {msg}" if msg else None
+            except Exception:
+                pass
+        # Clean up cloudflared timestamps / noise
+        for tag, label in ((" ERR ", "[ERROR] "), (" WRN ", "[WARN] "), (" INF ", "[INFO] ")):
+            if tag in s:
+                msg = s.split(tag, 1)[1].strip()
+                if "Registered tunnel connection" in msg:
+                    return "[INFO] Tunnel connected to Cloudflare"
+                if "Connection" in msg and "terminated" in msg:
+                    return f"[WARN] {msg}"
+                return f"{label}{msg}"
+        return s
 
-    def _show_alert(self, kind: str, msg: str) -> None:
-        self._last_alert_msg = msg
-        bg = GREEN_BG if kind == "ok" else RED_BG
-        fg = "#a7f3d0" if kind == "ok" else RED_FG
-        self.alert_frame.config(bg=bg)
-        self.alert_lbl.config(bg=bg, fg=fg, text=msg)
-        if kind == "err":
-            self.alert_copy_btn._label.config(text="📋 Copy Error")
-            self.alert_copy_btn.pack(side=tk.RIGHT, padx=(10, 0))
-        else:
-            self.alert_copy_btn.pack_forget()
-        self.alert_frame.pack(fill=tk.X, pady=(0, 12), before=self.main.winfo_children()[2])
+    def _load_logs(self) -> None:
+        def task():
+            issues = []
+            has_caddy = False
+            has_cf = False
+            has_port = False
+            logs_dir = getattr(core, "LOGS_DIR", None)
+            if logs_dir and logs_dir.exists():
+                for p in sorted(logs_dir.glob("*.log")):
+                    try:
+                        raw_lines = p.read_text(encoding="utf-8", errors="replace").splitlines()[-100:]
+                        for ln in raw_lines:
+                            fmt = self._format_log_line(ln)
+                            if not fmt:
+                                continue
+                            low = fmt.lower()
+                            is_issue = any(
+                                k in low
+                                for k in (
+                                    "[error]",
+                                    "[warn]",
+                                    "failed",
+                                    "refused",
+                                    "already in use",
+                                    "port",
+                                    "bind",
+                                    "cannot",
+                                    "unable",
+                                    "timeout",
+                                    "terminated",
+                                )
+                            )
+                            if not is_issue:
+                                continue
+                            if "caddy" in p.name or "caddy" in low:
+                                has_caddy = True
+                            if "cloudflared" in p.name or "tunnel" in low or "cloudflare" in low:
+                                has_cf = True
+                            if any(k in low for k in ("port", "already in use", "bind", "refused", "dial tcp")):
+                                has_port = True
+                            if not issues or issues[-1] != fmt:
+                                issues.append(fmt)
+                    except Exception:
+                        pass
+            text = "\n".join(issues[-40:]) if issues else "No Caddy, Cloudflare, or port issues detected."
 
-    def _copy_alert(self) -> None:
-        if not self._last_alert_msg:
-            return
-        self.clipboard_clear()
-        self.clipboard_append(self._last_alert_msg)
-        self.alert_copy_btn._label.config(text="✓ Copied")
-        self._set_status("Copied error to clipboard.")
-        self.after(1500, lambda: self.alert_copy_btn._label.config(text="📋 Copy Error"))
+            def do():
+                self._last_logs_text = text
+                self._logs_fix_flags = (has_caddy, has_cf, has_port)
+                self._restore_logs_view()
+
+            self.after(0, do)
+
+        self._run_bg(task)
+
+    def _append_log(self, msg: str) -> None:
+        def do():
+            self.log_text.config(state=tk.NORMAL)
+            self.log_text.insert(tk.END, msg.rstrip() + "\n")
+            self.log_text.see(tk.END)
+            self.log_text.config(state=tk.DISABLED)
+
+        self.after(0, do)
 
     def _set_status(self, msg: str) -> None:
         self.after(0, lambda: self.status_var.set(msg))
 
-    def _set_progress(self, pct: float | None, msg: str | None = None, target: str | None = None, stoppable: bool = True) -> None:
-        def update() -> None:
-            if not self.progress_frame.winfo_ismapped():
-                self.progress_frame.pack(fill=tk.X, pady=(0, 8), before=self.status_lbl)
-            if target and target in self._pkg_progress:
-                if self.single_progress_box.winfo_ismapped():
-                    self.single_progress_box.pack_forget()
-                if not self.multi_progress_box.winfo_ismapped():
-                    self.multi_progress_box.pack(fill=tk.X)
-                slot = self._pkg_progress[target]
-                lbl, bar, tab, base_title = slot["lbl"], slot["bar"], slot["tab"], slot["title"]
-                if msg:
-                    lbl.config(text=msg)
-                if pct is None:
-                    if str(bar.cget("mode")) != "indeterminate":
-                        bar.config(mode="indeterminate")
-                        bar.start(12)
-                    self.multi_progress_nb.tab(tab, text=f"{base_title} (...)")
-                else:
-                    if str(bar.cget("mode")) != "determinate":
-                        bar.stop()
-                        bar.config(mode="determinate")
-                    clamped = max(0.0, min(100.0, pct))
-                    bar["value"] = clamped
-                    self.multi_progress_nb.tab(tab, text=f"{base_title} ({clamped:.0f}%)")
-                return
-
-            if self.multi_progress_box.winfo_ismapped():
-                self.multi_progress_box.pack_forget()
-            if not self.single_progress_box.winfo_ismapped():
-                self.single_progress_box.pack(fill=tk.X)
-            if stoppable:
-                self.single_stop_btn.pack(side=tk.RIGHT, padx=(8, 0))
-            else:
-                self.single_stop_btn.pack_forget()
-            if msg:
-                self.progress_lbl.config(text=msg)
-                self.status_var.set(msg)
-            if pct is None:
-                if str(self.progress_bar.cget("mode")) != "indeterminate":
-                    self.progress_bar.config(mode="indeterminate")
-                    self.progress_bar.start(12)
-            else:
-                if str(self.progress_bar.cget("mode")) != "determinate":
-                    self.progress_bar.stop()
-                    self.progress_bar.config(mode="determinate")
-                self.progress_bar["value"] = max(0.0, min(100.0, pct))
-
-        self.after(0, update)
-
-    def _stop_install(self, target: str | None = None) -> None:
-        if target:
-            ev = self._install_cancels.get(target)
-            if ev:
-                ev.set()
-            slot = self._pkg_progress.get(target)
-            if slot:
-                set_button_enabled(slot["stop_btn"], False)
-                slot["lbl"].config(text=f"Stopping {target}...")
-            self._set_status(f"Stopping {target}...")
-            return
-        for pkg, ev in list(self._install_cancels.items()):
-            ev.set()
-            slot = self._pkg_progress.get(pkg)
-            if slot:
-                set_button_enabled(slot["stop_btn"], False)
-                slot["lbl"].config(text=f"Stopping {pkg}...")
-        set_button_enabled(self.single_stop_btn, False)
-        set_button_enabled(self.multi_stop_all_btn, False)
-        self.progress_lbl.config(text="Stopping...")
-        self._set_status("Stopping installation...")
-
-    def _hide_progress(self) -> None:
-        def hide() -> None:
-            self.progress_bar.stop()
-            for slot in self._pkg_progress.values():
-                slot["bar"].stop()
-                set_button_enabled(slot["stop_btn"], True)
-            set_button_enabled(self.single_stop_btn, True)
-            set_button_enabled(self.multi_stop_all_btn, True)
-            self.single_progress_box.pack_forget()
-            self.multi_progress_box.pack_forget()
-            self.progress_frame.pack_forget()
-
-        self.after(0, hide)
-
     def _run_bg(self, fn) -> None:
         threading.Thread(target=fn, daemon=True).start()
 
-    def _install_packages(self, pkgs: list[str]) -> dict[str, tuple[bool, str]]:
-        self._install_cancels = {pkg: threading.Event() for pkg in pkgs}
-        try:
-            if len(pkgs) <= 1:
-                results: dict[str, tuple[bool, str]] = {}
-                for pkg in pkgs:
-                    self._set_progress(0.0, f"Starting {pkg} install...")
-                    results[pkg] = core.install_binary(
-                        pkg,
-                        log_cb=self._set_status,
-                        progress_cb=self._set_progress,
-                        cancel_event=self._install_cancels[pkg],
-                    )
-                self._hide_progress()
-                return results
+    def _show_loading_shimmer(self) -> None:
+        self._set_status("Loading...")
+        for lbl in (
+            self.dash_cf_status,
+            self.dash_cf_sub,
+            self.dash_caddy_status,
+            self.dash_caddy_sub,
+            self.dash_dom_count,
+            self.dash_dom_sub,
+        ):
+            lbl.pack_forget()
+        for bar in (self.dash_cf_shimmer, self.dash_caddy_shimmer, self.dash_dom_shimmer):
+            bar.pack(anchor="w", pady=(14, 34))
+            bar.start()
 
-            results = {}
-            threads: list[threading.Thread] = []
-            self._set_status("Installing Caddy and Cloudflared...")
-
-            def worker(pkg: str) -> None:
-                self._set_progress(0.0, f"Starting {pkg} install...", target=pkg)
-                ok, msg = core.install_binary(
-                    pkg,
-                    progress_cb=lambda pct, text, p=pkg: self._set_progress(pct, text, target=p),
-                    cancel_event=self._install_cancels[pkg],
-                )
-                results[pkg] = (ok, msg)
-
-            for pkg in pkgs:
-                t = threading.Thread(target=worker, args=(pkg,), daemon=True)
-                t.start()
-                threads.append(t)
-            for t in threads:
-                t.join()
-            self._hide_progress()
-            return results
-        finally:
-            self._install_cancels.clear()
-
-    def _run_auto_setup(self) -> None:
-        def task() -> None:
-            core.ensure_dirs()
-            missing = [
-                pkg for pkg in ("caddy", "cloudflared")
-                if not core.find_binary(pkg) and not core.is_auto_install_skipped(pkg)
-            ]
-            if missing:
-                self._install_packages(missing)
-            st = core.get_state()
-            if st["installed"]["caddy"]["installed"] and not st["services"]["caddy"]["running"]:
-                core.service_action("caddy", "start")
-            if st["installed"]["cloudflared"]["installed"] and st["tunnel_id"] and not st["services"]["cloudflared"]["running"]:
-                core.service_action("cloudflared", "start")
-            self.after(0, self.refresh_state)
-            self._set_status("Ready — zero ports exposed.")
-
-        self._run_bg(task)
+    def _hide_loading_shimmer(self) -> None:
+        for bar in (self.dash_cf_shimmer, self.dash_caddy_shimmer, self.dash_dom_shimmer):
+            bar.stop()
+            bar.pack_forget()
+        self.dash_cf_status.pack(fill=tk.X, pady=(12, 4))
+        self.dash_cf_sub.pack(fill=tk.X, pady=(0, 28))
+        self.dash_caddy_status.pack(fill=tk.X, pady=(12, 4))
+        self.dash_caddy_sub.pack(fill=tk.X, pady=(0, 28))
+        self.dash_dom_count.pack(fill=tk.X, pady=(12, 4))
+        self.dash_dom_sub.pack(fill=tk.X, pady=(0, 28))
 
     def refresh_state(self) -> None:
-        data = core.get_state()
-        self.state_data = data
-        self.cname_var.set(data["cname_target"] or "Not configured yet")
+        self._show_loading_shimmer()
 
-        both_installed = data["installed"]["caddy"]["installed"] and data["installed"]["cloudflared"]["installed"]
-        if both_installed:
-            self.install_both_btn.pack_forget()
-        elif not self.install_both_btn.winfo_ismapped():
-            self.install_both_btn.pack(side=tk.LEFT, padx=(0, 6), before=self.cmds_btn)
-
-        if data["tunnel_id"]:
-            self.tunnel_setup_btn.pack_forget()
-        else:
-            self.tunnel_setup_btn.pack(side=tk.RIGHT, padx=(0, 6))
-
-        for key, badge, ver_lbl, inst_btn, rem_btn in [
-            ("caddy", self.caddy_badge, self.caddy_ver_lbl, self.caddy_inst_btn, self.caddy_rem_btn),
-            ("cloudflared", self.cf_badge, self.cf_ver_lbl, self.cf_inst_btn, self.cf_rem_btn),
-        ]:
-            svc = data["services"][key]
-            inst = data["installed"][key]
-            if svc["running"]:
-                badge.config(text=f"● Running (PID {svc['pid']})", bg=GREEN_BG, fg=GREEN_FG)
-            else:
-                badge.config(text="● Stopped", bg=BTN_BG, fg=MUTED)
-            if inst["installed"]:
-                size_part = f" • {inst['size']}" if inst.get("size") else ""
-                ver_lbl.config(text=f"{inst['version']}{size_part}\n({inst['path']})")
-                inst_btn._full_text = "⬇ Update"
-                set_button_compact(inst_btn, self._is_compact)
-                set_button_enabled(rem_btn, True)
-            else:
-                ver_lbl.config(text="Not installed yet")
-                inst_btn._full_text = "⬇ Install"
-                set_button_compact(inst_btn, self._is_compact)
-                set_button_enabled(rem_btn, False)
-
-        self._render_domains_table()
-
-    def _render_domains_table(self) -> None:
-        self._domain_buttons.clear()
-        for child in self.domains_table.winfo_children():
-            child.destroy()
-
-        domains = self.state_data.get("domains", [])
-        if not domains:
-            tk.Label(self.domains_table, text="No domains yet. Use Publish a domain to create your first route.", bg=CARD, fg=MUTED, anchor=tk.W, pady=10).pack(fill=tk.X)
-            return
-
-        if self._layout_mode != "wide":
-            for d in domains:
-                card = tk.Frame(self.domains_table, bg=CARD, pady=6)
-                card.pack(fill=tk.X)
-                top = tk.Frame(card, bg=CARD)
-                top.pack(fill=tk.X)
-                dom_lbl = tk.Label(top, text=d["hostname"], bg=CARD, fg="#60a5fa", cursor="hand2", anchor=tk.W, font=("TkDefaultFont", 11, "bold"))
-                dom_lbl.pack(side=tk.LEFT)
-                dom_lbl.bind("<Button-1>", lambda _e, val=d["hostname"]: self._copy_value(val, "domain"))
-                make_button(top, "↗", lambda u=f"https://{d['hostname']}": webbrowser.open(u), padx=5, pady=1).pack(side=tk.LEFT, padx=(6, 0))
-                mode_txt = "Static (Caddy)" if d["mode"] == "static" else "Local Port"
-                tk.Label(top, text=mode_txt, bg=CARD, fg=MUTED, font=("TkDefaultFont", 10)).pack(side=tk.RIGHT)
-
-                mid = tk.Frame(card, bg=CARD)
-                mid.pack(fill=tk.X, pady=(4, 6))
-                svc_lbl = tk.Label(mid, text=d["service"], bg=INPUT_BG, fg=CODE_FG, cursor="hand2", padx=6, pady=2, font=("TkFixedFont", 10))
-                svc_lbl.pack(side=tk.LEFT)
-                svc_lbl.bind("<Button-1>", lambda _e, val=d["service"]: self._copy_value(val, "local target"))
-                make_button(mid, "↗", lambda u=d["service"]: webbrowser.open(u), padx=5, pady=1).pack(side=tk.LEFT, padx=(6, 0))
-                if d["folder"]:
-                    f_lbl = tk.Label(card, text=d["folder"], bg=CARD, fg=MUTED, anchor=tk.W, cursor="hand2", wraplength=340, justify=tk.LEFT, font=("TkDefaultFont", 10))
-                    f_lbl.pack(fill=tk.X, pady=(0, 6))
-                    f_lbl.bind("<Button-1>", lambda _e, val=d["folder"]: self._copy_value(val, "folder path"))
-
-                acts = tk.Frame(card, bg=CARD)
-                acts.pack(fill=tk.X)
-                b_sub = make_button(acts, "＋ Sub", lambda h=d["hostname"]: self._prefill_subdomain(h), padx=7, pady=2, compact_text="＋")
-                b_sub.pack(side=tk.LEFT, padx=(0, 5))
-                b_dns = make_button(acts, "🌐 DNS", lambda h=d["hostname"]: self._show_dns_for(h), padx=7, pady=2, compact_text="🌐")
-                b_dns.pack(side=tk.LEFT, padx=(0, 5))
-                b_rem = make_button(acts, "🗑 Remove", lambda h=d["hostname"]: self._remove_domain(h), variant="danger", padx=7, pady=2, compact_text="🗑")
-                b_rem.pack(side=tk.LEFT)
-                for btn in (b_sub, b_dns, b_rem):
-                    set_button_compact(btn, self._is_compact)
-                    self._domain_buttons.append(btn)
-                tk.Frame(self.domains_table, bg=BORDER, height=1).pack(fill=tk.X, pady=(6, 0))
-            return
-
-        headers = [("DOMAIN", 3), ("MODE", 1), ("LOCAL TARGET", 3), ("FOLDER", 3), ("ACTION", 2)]
-        hdr_row = tk.Frame(self.domains_table, bg=CARD)
-        hdr_row.pack(fill=tk.X, pady=(0, 4))
-        for col_idx, (title, weight) in enumerate(headers):
-            hdr_row.columnconfigure(col_idx, weight=weight, uniform="tbl")
-            tk.Label(hdr_row, text=title, bg=CARD, fg=MUTED, anchor=tk.W, font=("TkDefaultFont", 10, "bold")).grid(row=0, column=col_idx, sticky="ew", padx=4)
-
-        tk.Frame(self.domains_table, bg=BORDER, height=1).pack(fill=tk.X, pady=(0, 4))
-
-        for d in domains:
-            row = tk.Frame(self.domains_table, bg=CARD, pady=5)
-            row.pack(fill=tk.X)
-            for col_idx, (_, weight) in enumerate(headers):
-                row.columnconfigure(col_idx, weight=weight, uniform="tbl")
-
-            # Col 0: Domain (click to copy) + open icon
-            c0 = tk.Frame(row, bg=CARD)
-            c0.grid(row=0, column=0, sticky="ew", padx=4)
-            dom_lbl = tk.Label(c0, text=d["hostname"], bg=CARD, fg="#60a5fa", cursor="hand2", anchor=tk.W, font=("TkDefaultFont", 11))
-            dom_lbl.pack(side=tk.LEFT)
-            dom_lbl.bind("<Button-1>", lambda _e, val=d["hostname"]: self._copy_value(val, "domain"))
-            make_button(c0, "↗", lambda u=f"https://{d['hostname']}": webbrowser.open(u), padx=5, pady=1).pack(side=tk.LEFT, padx=(6, 0))
-
-            # Col 1: Mode
-            mode_txt = "Static (Caddy)" if d["mode"] == "static" else "Local Port"
-            tk.Label(row, text=mode_txt, bg=CARD, fg=TEXT, anchor=tk.W, font=("TkDefaultFont", 11)).grid(row=0, column=1, sticky="ew", padx=4)
-
-            # Col 2: Local Target IP:Port (click to copy) + open icon
-            c2 = tk.Frame(row, bg=CARD)
-            c2.grid(row=0, column=2, sticky="ew", padx=4)
-            svc_lbl = tk.Label(c2, text=d["service"], bg=INPUT_BG, fg=CODE_FG, cursor="hand2", padx=6, pady=2, font=("TkFixedFont", 10))
-            svc_lbl.pack(side=tk.LEFT)
-            svc_lbl.bind("<Button-1>", lambda _e, val=d["service"]: self._copy_value(val, "local target"))
-            make_button(c2, "↗", lambda u=d["service"]: webbrowser.open(u), padx=5, pady=1).pack(side=tk.LEFT, padx=(6, 0))
-
-            # Col 3: Folder (click to copy if set)
-            folder_txt = d["folder"] or "—"
-            f_lbl = tk.Label(row, text=folder_txt, bg=CARD, fg=MUTED if not d["folder"] else TEXT, anchor=tk.W, cursor="hand2" if d["folder"] else "", font=("TkDefaultFont", 10))
-            f_lbl.grid(row=0, column=3, sticky="ew", padx=4)
-            if d["folder"]:
-                f_lbl.bind("<Button-1>", lambda _e, val=d["folder"]: self._copy_value(val, "folder path"))
-
-            # Col 4: Actions
-            c4 = tk.Frame(row, bg=CARD)
-            c4.grid(row=0, column=4, sticky="w", padx=4)
-            b_sub = make_button(c4, "＋ Sub", lambda h=d["hostname"]: self._prefill_subdomain(h), padx=7, pady=2, compact_text="＋")
-            b_sub.pack(side=tk.LEFT, padx=(0, 5))
-            b_dns = make_button(c4, "🌐 DNS", lambda h=d["hostname"]: self._show_dns_for(h), padx=7, pady=2, compact_text="🌐")
-            b_dns.pack(side=tk.LEFT, padx=(0, 5))
-            b_rem = make_button(c4, "🗑 Remove", lambda h=d["hostname"]: self._remove_domain(h), variant="danger", padx=7, pady=2, compact_text="🗑")
-            b_rem.pack(side=tk.LEFT)
-            for btn in (b_sub, b_dns, b_rem):
-                set_button_compact(btn, self._is_compact)
-                self._domain_buttons.append(btn)
-
-            tk.Frame(self.domains_table, bg=BORDER, height=1).pack(fill=tk.X)
-
-    def _install(self, name: str) -> None:
-        def task() -> None:
-            res = self._install_packages([name])
-            ok, msg = res[name]
-            self.after(0, lambda: (self._show_alert("ok" if ok else "err", f"{name}: {msg}"), self.refresh_state(), self._set_status("Ready")))
+        def task():
+            data = core.get_state()
+            self.after(0, lambda: self._apply_state(data))
 
         self._run_bg(task)
 
-    def _install_both(self) -> None:
-        def task() -> None:
-            res = self._install_packages(["caddy", "cloudflared"])
-            all_ok = all(ok for ok, _ in res.values())
-            summary = " | ".join(f"{k}: {m}" for k, (_, m) in res.items())
-            self.after(0, lambda: (self._show_alert("ok" if all_ok else "err", summary), self.refresh_state(), self._set_status("Ready")))
+    def _apply_state(self, data: dict) -> None:
+        self._hide_loading_shimmer()
+        self._set_status("Ready")
+        self.state_data = data
+
+        # Dashboard: Cloudflare Tunnel
+        cf_inst = data["installed"]["cloudflared"]
+        cf_svc = data["services"]["cloudflared"]
+        if hasattr(self, "guide_tunnel_var"):
+            self.guide_tunnel_var.set(data.get("tunnel_id") or "Not set up yet")
+            self.guide_cname_var.set(data.get("cname_target") or "Not set up yet")
+        if not data["tunnel_id"]:
+            self.dash_cf_status.config(text="● Not set up", fg=AMBER_DOT)
+            self.dash_cf_sub.config(text="")
+        elif cf_svc["running"]:
+            self.dash_cf_status.config(text="● Running", fg=GREEN_DOT)
+            self.dash_cf_sub.config(text=f"Tunnel {data['tunnel_id']}")
+        else:
+            self.dash_cf_status.config(text="● Stopped", fg=RED_DOT)
+            self.dash_cf_sub.config(text=f"Tunnel {data['tunnel_id']}")
+
+        # Dashboard: Caddy
+        ca_inst = data["installed"]["caddy"]
+        ca_svc = data["services"]["caddy"]
+        if not ca_inst["installed"]:
+            self.dash_caddy_status.config(text="● Not installed", fg=AMBER_DOT)
+            self.dash_caddy_sub.config(text="")
+        elif ca_svc["running"]:
+            self.dash_caddy_status.config(text="● Running", fg=GREEN_DOT)
+            self.dash_caddy_sub.config(text=ca_inst.get("version") or "")
+        else:
+            self.dash_caddy_status.config(text="● Stopped", fg=RED_DOT)
+            self.dash_caddy_sub.config(text=ca_inst.get("version") or "")
+
+        # Dashboard: Domains count
+        domains = data.get("domains", [])
+        self.dash_dom_count.config(text=str(len(domains)))
+
+        # Dashboard action buttons
+        self.install_missing_btn.pack_forget()
+        self.setup_tunnel_btn.pack_forget()
+        if not (ca_inst["installed"] and cf_inst["installed"]):
+            self.install_missing_btn.pack(fill=tk.X, pady=(0, 8))
+        if not data["tunnel_id"]:
+            self.setup_tunnel_btn.pack(fill=tk.X)
+
+        # Domains table
+        for item in self.domains_tree.get_children():
+            self.domains_tree.delete(item)
+        if not domains:
+            self.domains_empty_lbl.pack(fill=tk.X, pady=(0, 4))
+        else:
+            self.domains_empty_lbl.pack_forget()
+            for d in domains:
+                host = d.get("hostname") or d.get("domain", "")
+                svc_url = d.get("service") or f"http://127.0.0.1:{d.get('port', '')}"
+                kind = d.get("type") or ("Static folder" if d.get("mode") == "static" else "Local app")
+                self.domains_tree.insert("", tk.END, iid=host, values=(host, svc_url, kind))
+
+        has_domains = len(domains) > 0
+        set_button_enabled(self.open_site_btn, has_domains)
+        set_button_enabled(self.copy_dns_btn, bool(data.get("cname_target")))
+        set_button_enabled(self.remove_dom_btn, has_domains)
+
+        # Services page
+        for key in ("caddy", "cloudflared"):
+            lbl, start_b, stop_b, restart_b, inst_b, rem_b = self.svc_widgets[key]
+            svc = data["services"][key]
+            inst = data["installed"][key]
+            ver = inst.get("version") or ""
+            if svc["running"]:
+                lbl.config(text=f"● Running   {ver}".strip(), fg=GREEN_DOT)
+                set_button_enabled(start_b, False)
+                set_button_enabled(stop_b, True)
+                set_button_enabled(restart_b, True)
+            else:
+                lbl.config(
+                    text=f"● {'Stopped' if inst['installed'] else 'Not installed'}   {ver}".strip(),
+                    fg=RED_DOT if inst["installed"] else AMBER_DOT,
+                )
+                set_button_enabled(start_b, inst["installed"])
+                set_button_enabled(stop_b, False)
+                set_button_enabled(restart_b, False)
+            inst_b._label.config(text="Update" if inst["installed"] else "Install")
+            set_button_enabled(rem_b, inst["installed"])
+
+    def _install_pkg(self, name: str) -> None:
+        def task():
+            self._set_status(f"Installing {name}...")
+            ok, msg = core.install_binary(name, log_cb=self._append_log)
+            self._append_log(f"{name}: {msg}")
+            self._set_status("Ready")
+            self.after(0, self.refresh_state)
 
         self._run_bg(task)
 
     def _remove_pkg(self, name: str) -> None:
-        if not messagebox.askyesno(
-            f"Remove {name}",
-            f"Stop and remove {name}?\n\nYour ~/Sites files, Caddyfile, and ~/.cloudflared tunnel config will be kept.",
-        ):
-            return
-
-        def task() -> None:
-            self._set_progress(None, f"Removing {name}...", stoppable=False)
-            ok, msg = core.remove_binary(name, log_cb=self._set_status)
-            self._hide_progress()
-            self.after(0, lambda: (self._show_alert("ok" if ok else "err", msg), self.refresh_state(), self._set_status("Ready")))
+        def task():
+            self._set_status(f"Removing {name}...")
+            ok, msg = core.remove_binary(name, log_cb=self._append_log)
+            self._append_log(f"{name}: {msg}")
+            self._set_status("Ready")
+            self.after(0, self.refresh_state)
 
         self._run_bg(task)
 
-    def _show_commands(self) -> None:
-        win = tk.Toplevel(self)
-        win.title("Install & Remove Commands")
-        win.geometry("760x500")
-        win.configure(bg=CARD)
-
-        frm = tk.Frame(win, bg=CARD, padx=16, pady=14)
-        frm.pack(fill=tk.BOTH, expand=True)
-
-        tk.Label(
-            frm,
-            text="Commands to Install & Remove Caddy and Cloudflared",
-            bg=CARD,
-            fg=TEXT,
-            font=("TkDefaultFont", 14, "bold"),
-        ).pack(anchor=tk.W, pady=(0, 10))
-
-        for section in core.get_pkg_commands():
-            tk.Label(
-                frm,
-                text=section["title"],
-                bg=CARD,
-                fg=MUTED,
-                font=("TkDefaultFont", 10, "bold"),
-            ).pack(anchor=tk.W, pady=(8, 4))
-
-            for label, cmd in section["items"]:
-                row = tk.Frame(frm, bg=CARD)
-                row.pack(fill=tk.X, pady=3)
-                tk.Label(row, text=label, width=18, anchor=tk.W, bg=CARD, fg=TEXT, font=("TkDefaultFont", 10)).pack(side=tk.LEFT)
-                tk.Label(row, text=cmd, bg=INPUT_BG, fg=CODE_FG, padx=8, pady=3, anchor=tk.W, font=("TkFixedFont", 10)).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8))
-                make_button(row, "Copy", lambda c=cmd: self._copy_value(c, "command"), padx=8, pady=2).pack(side=tk.RIGHT)
-
-        quick = tk.Frame(frm, bg=CARD)
-        quick.pack(fill=tk.X, pady=(14, 0))
-        make_button(quick, "⬇ Install Both", lambda: (win.destroy(), self._install_both()), variant="primary").pack(side=tk.LEFT, padx=(0, 6))
-        make_button(quick, "⬇ Install Caddy", lambda: (win.destroy(), self._install("caddy"))).pack(side=tk.LEFT, padx=(0, 6))
-        make_button(quick, "⬇ Install Cloudflared", lambda: (win.destroy(), self._install("cloudflared"))).pack(side=tk.LEFT, padx=(0, 6))
-        make_button(quick, "🗑 Remove Caddy", lambda: (win.destroy(), self._remove_pkg("caddy")), variant="danger").pack(side=tk.LEFT, padx=(0, 6))
-        make_button(quick, "🗑 Remove Cloudflared", lambda: (win.destroy(), self._remove_pkg("cloudflared")), variant="danger").pack(side=tk.LEFT)
-        make_button(quick, "Close", win.destroy).pack(side=tk.RIGHT)
-
-    def _svc(self, name: str, action: str) -> None:
-        def task() -> None:
-            ok, msg = core.service_action(name, action)
-            self.after(300, lambda: (self._show_alert("ok" if ok else "err", f"{name}: {msg}"), self.refresh_state()))
+    def _install_missing_tools(self) -> None:
+        def task():
+            self._set_status("Installing missing tools...")
+            for pkg in ("caddy", "cloudflared"):
+                if not self.state_data.get("installed", {}).get(pkg, {}).get("installed"):
+                    ok, msg = core.install_binary(pkg, log_cb=self._append_log)
+                    self._append_log(f"{pkg}: {msg}")
+            self._set_status("Ready")
+            self.after(0, self.refresh_state)
 
         self._run_bg(task)
 
     def _setup_tunnel(self) -> None:
-        def task() -> None:
-            self._set_status("Opening Cloudflare login in browser...")
+        def task():
+            self._set_status("Setting up Cloudflare Tunnel...")
             ok, msg = core.tunnel_login_and_create()
-            self.after(0, lambda: (self._show_alert("ok" if ok else "err", msg), self.refresh_state()))
+            self._append_log(msg)
+            self._set_status("Ready" if ok else "Tunnel setup failed")
+
+            def done():
+                if not ok:
+                    messagebox.showerror("Tunnel setup failed", str(msg))
+                self.refresh_state()
+
+            self.after(0, done)
 
         self._run_bg(task)
+
+    def _emergency_stop_all(self) -> None:
+        def task():
+            self._set_status("Stopping all services...")
+            core.service_action("cloudflared", "stop")
+            core.service_action("caddy", "stop")
+            self._append_log("Emergency Stop All: stopped cloudflared and caddy")
+            self._set_status("Ready")
+            self.after(0, self.refresh_state)
+
+        self._run_bg(task)
+
+    def _svc(self, name: str, action: str) -> None:
+        def task():
+            self._set_status(f"{action.capitalize()}ing {name}...")
+            ok, msg = core.service_action(name, action)
+            self._append_log(f"{name} {action}: {msg}")
+            self._set_status("Ready" if ok else f"{name} {action} failed")
+            self.after(0, self.refresh_state)
+
+        self._run_bg(task)
+
+    def _open_add_domain(self) -> None:
+        existing = [
+            d.get("hostname") or d.get("domain", "")
+            for d in self.state_data.get("domains", [])
+        ]
+        AddDomainDialog(self, self._publish_domain, existing_domains=existing)
+
+    def _publish_domain(self, domain: str, mode: str, target: str, add_www: bool) -> None:
+        kind = "Static folder" if mode == "static" else "Local app"
+        pending = [domain]
+        if add_www and not domain.startswith("www."):
+            pending.append(f"www.{domain}")
+        for idx, host in enumerate(pending):
+            iid = f"__adding_{idx}__"
+            if self.domains_tree.exists(iid):
+                self.domains_tree.delete(iid)
+            self.domains_tree.insert(
+                "", tk.END, iid=iid, values=(host, "Publishing...", kind), tags=("shimmer",)
+            )
+            self.domains_tree.see(iid)
+        self._shimmer_row_active = True
+        self._shimmer_row_step = 0
+
+        def pulse():
+            if not getattr(self, "_shimmer_row_active", False) or not self.domains_tree.exists("__adding_0__"):
+                return
+            bg = ROW_PULSE_A if self._shimmer_row_step % 2 == 0 else ROW_PULSE_B
+            self.domains_tree.tag_configure("shimmer", background=bg, foreground=MUTED)
+            self._shimmer_row_step += 1
+            self.after(220, pulse)
+
+        pulse()
+
+        def task():
+            self._set_status(f"Publishing {domain}...")
+            ok, msg = core.add_domain(
+                domain,
+                mode,
+                folder=target if mode == "static" else "",
+                port_val=target if mode == "port" else "",
+                include_www=add_www,
+            )
+            self._append_log(f"Add {domain}: {msg}")
+            self._set_status("Ready")
+
+            def done():
+                self._shimmer_row_active = False
+                self.refresh_state()
+
+            self.after(0, done)
+
+        self._run_bg(task)
+
+    def _open_selected_site(self) -> None:
+        sel = self.domains_tree.selection()
+        if not sel:
+            return
+        webbrowser.open(f"https://{sel[0]}")
+
+    def _copy_text(self, text: str) -> None:
+        if not text or text == "Not set up yet":
+            return
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self._set_status(f"Copied {text}")
 
     def _copy_cname(self) -> None:
-        val = self.cname_var.get()
-        if not val or val == "Not configured yet":
+        target = self.state_data.get("cname_target")
+        if target:
+            self.clipboard_clear()
+            self.clipboard_append(target)
+            self._set_status(f"Copied {target}")
+
+    def _remove_selected_domain(self) -> None:
+        sel = self.domains_tree.selection()
+        if not sel:
             return
-        self.clipboard_clear()
-        self.clipboard_append(val)
-        self._show_alert("ok", f"Copied {val} to clipboard.")
+        domain = sel[0]
+        # Optimistically remove from UI immediately
+        self.domains_tree.delete(domain)
+        remaining = len(self.domains_tree.get_children())
+        self.dash_dom_count.config(text=str(remaining))
+        if remaining == 0:
+            self.domains_empty_lbl.pack(fill=tk.X, pady=(0, 4))
 
-    def _add_domain(self) -> None:
-        hostname = self.domain_var.get().strip()
-        subdomain = self.subdomain_var.get().strip()
-        mode = "static" if self.mode_var.get().startswith("Static") else "port"
-        folder = self.folder_var.get().strip()
-        port_val = self.port_var.get().strip()
-        include_www = self.www_var.get()
+        def task():
+            self._set_status(f"Removing {domain}...")
+            ok, msg = core.remove_domain(domain)
+            self._append_log(f"Remove {domain}: {msg}")
+            self._set_status("Ready")
 
-        def task() -> None:
-            self._set_status(f"Adding {subdomain + '.' if subdomain else ''}{hostname}...")
-            ok, res = core.add_domain(hostname, mode, folder, port_val, include_www, subdomain)
-            if not ok:
-                err = res.get("error", "Failed to add domain.")
-                self.after(0, lambda: self._show_alert("err", err))
-                return
-            self.after(0, lambda: (self.domain_var.set(""), self.subdomain_var.set(""), self.folder_var.set(""), self.port_var.set(""), self.refresh_state()))
-            failed = [r for r in res.get("dns_results", []) if not r["ok"]]
-            if failed:
-                self.after(0, lambda: (self._show_alert("ok", f"Added {', '.join(res['hosts'])} on port {res['port']}. Update DNS CNAME manually."), self._show_dns_for(res["hosts"][0])))
-            else:
-                self.after(0, lambda: self._show_alert("ok", f"Added {', '.join(res['hosts'])} on port {res['port']} and routed DNS automatically!"))
+            def done():
+                if not ok:
+                    messagebox.showerror("Remove domain failed", str(msg))
+                self.refresh_state()
+
+            self.after(0, done)
 
         self._run_bg(task)
-
-    def _prefill_subdomain(self, hostname: str) -> None:
-        parts = hostname.split(".")
-        base = ".".join(parts[-2:]) if len(parts) >= 2 else hostname
-        self.domain_var.set(base)
-        self.subdomain_var.set("")
-        self.www_var.set(False)
-        self.subdomain_entry.focus_set()
-        self._show_alert("ok", f"Enter a subdomain (e.g. blog, app) for {base} and choose its folder or port.")
-
-    def _copy_value(self, val: str, label: str = "value") -> None:
-        self.clipboard_clear()
-        self.clipboard_append(val)
-        self._show_alert("ok", f"Copied {label}: {val}")
-
-    def _remove_domain(self, h: str) -> None:
-        if not messagebox.askyesno("Remove Domain", f"Remove {h} from tunnel routing?"):
-            return
-
-        def task() -> None:
-            ok, msg = core.remove_domain(h)
-            self.after(0, lambda: (self._show_alert("ok" if ok else "err", msg), self.refresh_state()))
-
-        self._run_bg(task)
-
-    def _show_dns_for(self, hostname: str) -> None:
-        parts = hostname.split(".")
-        record_name = "@" if len(parts) <= 2 else ".".join(parts[:-2])
-        target = self.cname_var.get()
-
-        win = tk.Toplevel(self)
-        win.title(f"Cloudflare DNS — {hostname}")
-        win.geometry("620x250")
-        win.configure(bg=CARD)
-        win.resizable(False, False)
-
-        frm = tk.Frame(win, bg=CARD, padx=16, pady=14)
-        frm.pack(fill=tk.BOTH, expand=True)
-        tk.Label(
-            frm,
-            text=f"In Cloudflare Dashboard → DNS → Records, delete any existing A/AAAA/CNAME for '{record_name}', then add:",
-            bg=CARD,
-            fg=MUTED,
-            wraplength=580,
-            justify=tk.LEFT,
-        ).pack(anchor=tk.W, pady=(0, 12))
-
-        for label, val in [("Type:", "CNAME"), ("Name:", record_name), ("Target:", target), ("Proxy status:", "Proxied (Orange Cloud)")]:
-            row = tk.Frame(frm, bg=CARD)
-            row.pack(fill=tk.X, pady=3)
-            tk.Label(row, text=label, width=14, anchor=tk.W, bg=CARD, fg=TEXT, font=("TkDefaultFont", 11, "bold")).pack(side=tk.LEFT)
-            tk.Label(row, text=val, bg=INPUT_BG, fg=CODE_FG if label in ("Name:", "Target:") else TEXT, padx=8, pady=2, font=("TkFixedFont", 11)).pack(side=tk.LEFT)
-
-        btns = tk.Frame(frm, bg=CARD)
-        btns.pack(fill=tk.X, pady=(16, 0))
-        make_button(btns, "Copy Target", lambda: (self.clipboard_clear(), self.clipboard_append(target), self._show_alert("ok", f"Copied {target}")), variant="primary").pack(side=tk.LEFT)
-        make_button(btns, "Close", win.destroy).pack(side=tk.RIGHT)
-
-    def _show_logs(self, name: str) -> None:
-        log_path = core.LOGS_DIR / f"{name}.err.log"
-        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-50:] if log_path.exists() else ["(empty)"]
-        win = tk.Toplevel(self)
-        win.title(f"{name} logs")
-        win.geometry("760x420")
-        win.configure(bg=BG)
-        txt = tk.Text(win, bg="#020617", fg="#cbd5e1", font=("TkFixedFont", 10), relief=tk.FLAT, padx=10, pady=10)
-        txt.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
-        txt.insert("1.0", "\n".join(lines))
-        txt.config(state=tk.DISABLED)
-
-
-def run_cli(argv: list[str]) -> int:
-    if not argv:
-        return -1
-    cmd = argv[0].strip().lower()
-    if cmd in ("-h", "--help", "help"):
-        print(
-            "ZeroPort CLI\n"
-            "Usage:\n"
-            "  python3 app.py                       Launch desktop GUI\n"
-            "  python3 app.py install all           Install or update Caddy and Cloudflared\n"
-            "  python3 app.py install caddy         Install or update Caddy\n"
-            "  python3 app.py install cloudflare    Install or update Cloudflared\n"
-            "  python3 app.py remove all            Stop and remove Caddy and Cloudflared\n"
-            "  python3 app.py remove caddy          Stop and remove Caddy\n"
-            "  python3 app.py remove cloudflare     Stop and remove Cloudflared\n"
-            "  python3 app.py status                Show install and service status"
-        )
-        return 0
-    if cmd == "status":
-        st = core.get_state()
-        for pkg in ("caddy", "cloudflared"):
-            inst = st["installed"][pkg]
-            svc = st["services"][pkg]
-            ver = inst["version"] if inst["installed"] else "not installed"
-            size_part = f" ({inst['size']})" if inst.get("size") else ""
-            state = f"running (PID {svc['pid']})" if svc["running"] else "stopped"
-            print(f"{pkg}: {ver}{size_part} | {state}")
-        return 0
-    if cmd in ("install", "remove", "uninstall"):
-        if len(argv) < 2:
-            print(f"Missing target for '{cmd}'. Use: all, caddy, or cloudflare (cloudflared).", file=sys.stderr)
-            return 2
-        raw_target = argv[1].strip().lower()
-        if raw_target == "all":
-            targets = ["caddy", "cloudflared"]
-        else:
-            target = core.normalize_pkg_name(raw_target)
-            if target not in ("caddy", "cloudflared"):
-                print(f"Unknown target '{argv[1]}'. Use: all, caddy, or cloudflare (cloudflared).", file=sys.stderr)
-                return 2
-            targets = [target]
-        def cli_progress(_pct: float | None, msg: str) -> None:
-            print(f"\r{msg:<72}", end="", flush=True)
-
-        all_ok = True
-        for t in targets:
-            if cmd == "install":
-                ok, msg = core.install_binary(t, progress_cb=cli_progress)
-                print()
-            else:
-                ok, msg = core.remove_binary(t, log_cb=print)
-            print(f"{t}: {msg}")
-            all_ok = all_ok and ok
-        return 0 if all_ok else 1
-    print(f"Unknown command '{argv[0]}'. Run with --help for usage.", file=sys.stderr)
-    return 2
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1:
-        raise SystemExit(run_cli(sys.argv[1:]))
     app = HostManagerApp()
     app.mainloop()

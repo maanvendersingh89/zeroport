@@ -3,14 +3,12 @@
 Runs strictly in user space — no admin/sudo/UAC permissions required.
 """
 
-import hashlib
 import json
 import os
 from pathlib import Path
 import platform
 import re
 import shutil
-import signal
 import socket
 import plistlib
 import ssl
@@ -20,9 +18,7 @@ import threading
 import time
 from typing import Callable
 from urllib.parse import urlparse
-import urllib.error
 import urllib.request
-import zipfile
 
 SYSTEM = platform.system()  # "Darwin", "Windows", "Linux"
 IS_WIN = SYSTEM == "Windows"
@@ -36,7 +32,6 @@ CF_DIR = HOME / ".cloudflared"
 CF_CONFIG = CF_DIR / "config.yml"
 CF_CERT = CF_DIR / "cert.pem"
 APP_STATE_FILE = SITES_DIR / ".hostmanager_state.json"
-PID_FILE = SITES_DIR / ".zeroport_pids.json"
 
 HOSTNAME_RE = re.compile(r"^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$")
 
@@ -296,52 +291,6 @@ def _download_file(
         raise RuntimeError((err or "").strip() or f"curl failed with exit code {proc.returncode}")
 
 
-def release_asset(repo: str, pattern: str) -> tuple[str, str]:
-    """Return (download URL, SHA-256) for an asset of the latest GitHub release."""
-    req = urllib.request.Request(
-        f"https://api.github.com/repos/{repo}/releases/latest",
-        headers={"User-Agent": "HostManager/1.0", "Accept": "application/vnd.github+json"},
-    )
-    with urllib.request.urlopen(req, context=_ssl_context(), timeout=30) as resp:
-        release = json.load(resp)
-    for asset in release.get("assets", []):
-        if re.fullmatch(pattern, asset.get("name", "")):
-            digest = asset.get("digest") or ""
-            if not digest.startswith("sha256:"):
-                raise RuntimeError(f"No SHA-256 digest published for {asset['name']}; not installing")
-            return asset["browser_download_url"], digest[len("sha256:"):]
-    raise RuntimeError(f"No download found in {repo} for this computer")
-
-
-def verify_sha256(path: Path, expected: str) -> None:
-    digest = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            digest.update(chunk)
-    if digest.hexdigest().lower() != expected.lower():
-        path.unlink(missing_ok=True)
-        raise RuntimeError("Checksum mismatch: the download is damaged or was altered")
-
-
-def _extract_member(archive: Path, member: str, dest: Path) -> None:
-    """Copy one expected regular file out of a zip or tar.gz; never extract paths."""
-    limit = 512 * 1024 * 1024
-    if archive.name.endswith(".zip"):
-        with zipfile.ZipFile(archive) as zf:
-            info = zf.getinfo(member)
-            if info.file_size > limit:
-                raise RuntimeError("Invalid archive")
-            with zf.open(info) as src, dest.open("wb") as dst:
-                shutil.copyfileobj(src, dst)
-        return
-    with tarfile.open(archive, "r:gz") as tf:
-        found = [m for m in tf.getmembers() if m.name in (member, f"./{member}") and m.isfile()]
-        if len(found) != 1 or found[0].size > limit:
-            raise RuntimeError("Invalid archive")
-        with tf.extractfile(found[0]) as src, dest.open("wb") as dst:
-            shutil.copyfileobj(src, dst)
-
-
 def install_binary(
     name: str,
     log_cb: Callable[[str], None] | None = None,
@@ -363,41 +312,51 @@ def install_binary(
         if progress_cb:
             progress_cb(pct, msg)
 
-    download = None
-    tmp = bin_dir / f"{exe_name(name)}.tmp"
     try:
-        emit(0.0, f"Looking up the latest {name} release...")
         if name == "caddy":
-            ext = "zip" if IS_WIN else r"tar\.gz"
-            caddy_os = "windows" if IS_WIN else "mac"
-            url, sha = release_asset("caddyserver/caddy", rf"caddy_[0-9.]+_{caddy_os}_{arch}\.{ext}")
+            url = f"https://caddyserver.com/api/download?os={os_slug}&arch={arch}"
+            emit(0.0, f"Downloading Caddy ({os_slug}/{arch})...")
+            tmp = bin_dir / f"{exe_name('caddy')}.tmp"
+            _download_file(url, tmp, label="caddy", progress_cb=emit, cancel_event=cancel_event)
+            emit(100.0, "Installing Caddy...")
+            if not IS_WIN:
+                tmp.chmod(0o755)
+            tmp.replace(target)
+            if not CADDYFILE.exists():
+                write_caddyfile({})
         else:
-            # cloudflared publishes no Windows ARM build; Windows on ARM runs the x64 one.
-            asset = "cloudflared-windows-amd64.exe" if IS_WIN else f"cloudflared-darwin-{arch}.tgz"
-            url, sha = release_asset("cloudflare/cloudflared", re.escape(asset))
-        download = bin_dir / f"download-{url.rsplit('/', 1)[-1]}"
-        emit(0.0, f"Downloading {name} ({os_slug}/{arch})...")
-        _download_file(url, download, label=name, progress_cb=emit, cancel_event=cancel_event)
-        emit(100.0, f"Verifying {name}...")
-        verify_sha256(download, sha)
-        emit(100.0, f"Installing {name}...")
-        if download.name.endswith(".exe"):
-            download.replace(tmp)
-        else:
-            _extract_member(download, exe_name(name), tmp)
-        if not IS_WIN:
-            tmp.chmod(0o755)
-        tmp.replace(target)
-        if name == "caddy" and not CADDYFILE.exists():
-            write_caddyfile({})
+            if IS_WIN:
+                url = f"https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-{arch}.exe"
+                emit(0.0, f"Downloading cloudflared (windows/{arch})...")
+                tmp = bin_dir / "cloudflared.exe.tmp"
+                _download_file(url, tmp, label="cloudflared", progress_cb=emit, cancel_event=cancel_event)
+                emit(100.0, "Installing cloudflared...")
+                tmp.replace(target)
+            else:
+                url = f"https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-{arch}.tgz"
+                emit(0.0, f"Downloading cloudflared (darwin/{arch})...")
+                tgz = bin_dir / "cloudflared.tgz"
+                _download_file(url, tgz, label="cloudflared", progress_cb=emit, cancel_event=cancel_event)
+                emit(100.0, "Extracting and installing cloudflared...")
+                # Never extract archive paths directly into the user's filesystem.
+                # Only copy the expected regular file to our chosen destination.
+                tmp = bin_dir / "cloudflared.tmp"
+                try:
+                    with tarfile.open(tgz, "r:gz") as tf:
+                        members = [m for m in tf.getmembers() if m.name in ("cloudflared", "./cloudflared") and m.isfile()]
+                        if len(members) != 1 or members[0].size > 512 * 1024 * 1024:
+                            raise RuntimeError("Invalid cloudflared archive")
+                        with tf.extractfile(members[0]) as src, tmp.open("wb") as dst:
+                            shutil.copyfileobj(src, dst)
+                    tmp.chmod(0o755)
+                    tmp.replace(target)
+                finally:
+                    tgz.unlink(missing_ok=True)
+                    tmp.unlink(missing_ok=True)
     except DownloadCancelledError:
         return False, f"Stopped {name} installation"
     except Exception as exc:
         return False, f"Failed to install {name}: {exc}"
-    finally:
-        if download:
-            download.unlink(missing_ok=True)
-        tmp.unlink(missing_ok=True)
 
     emit(100.0, f"Configuring {name} service...")
     ensure_mac_launch_agent(name, str(target))
@@ -487,36 +446,6 @@ def get_pkg_commands() -> list[dict]:
     ]
 
 
-def _load_pids() -> dict:
-    try:
-        data = json.loads(PID_FILE.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def _save_pid(name: str, pid: int | None) -> None:
-    pids = _load_pids()
-    if pid is None:
-        pids.pop(name, None)
-    else:
-        pids[name] = pid
-    _write_text(PID_FILE, json.dumps(pids))
-
-
-def _pid_runs(pid: int, name: str) -> bool:
-    """True only if pid is alive and is this program (PIDs get reused)."""
-    try:
-        if IS_WIN:
-            code, out, _ = run_cmd(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], timeout=10)
-            return code == 0 and out.lower().startswith(f'"{exe_name(name)}"')
-        code, out, _ = run_cmd(["ps", "-p", str(pid), "-o", "stat=,comm="], timeout=10)
-        parts = out.split(None, 1)
-        return code == 0 and len(parts) == 2 and not parts[0].startswith("Z") and Path(parts[1]).name == name
-    except (OSError, subprocess.SubprocessError):
-        return False
-
-
 def service_status(name: str) -> dict:
     if IS_MAC:
         uid = str(os.getuid())
@@ -528,37 +457,7 @@ def service_status(name: str) -> dict:
     proc = _PROCS.get(name)
     if proc and proc.poll() is None:
         return {"running": True, "pid": proc.pid}
-    pid = _load_pids().get(name)
-    if isinstance(pid, int) and _pid_runs(pid, name):
-        return {"running": True, "pid": pid}
     return {"running": False, "pid": None}
-
-
-def _stop_process(name: str) -> bool:
-    status = service_status(name)
-    if status["running"]:
-        proc = _PROCS.get(name)
-        if proc and proc.pid == status["pid"]:
-            proc.terminate()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=5)
-        else:
-            if IS_WIN:
-                run_cmd(["taskkill", "/PID", str(status["pid"]), "/F"])
-            else:
-                os.kill(status["pid"], signal.SIGTERM)
-            for _ in range(50):
-                if not _pid_runs(status["pid"], name):
-                    break
-                time.sleep(0.1)
-            else:
-                return False
-    _PROCS.pop(name, None)
-    _save_pid(name, None)
-    return True
 
 
 def service_action(name: str, action: str) -> tuple[bool, str]:
@@ -588,8 +487,13 @@ def service_action(name: str, action: str) -> tuple[bool, str]:
 
     # Windows / generic user-space process management (no admin needed)
     if action in ("stop", "restart"):
-        if not _stop_process(name):
-            return False, f"Could not stop {name}"
+        proc = _PROCS.get(name)
+        if proc and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
         if action == "stop":
             return True, "Stopped"
 
@@ -614,203 +518,92 @@ def service_action(name: str, action: str) -> tuple[bool, str]:
         finally:
             out_f.close()
             err_f.close()
-        _save_pid(name, _PROCS[name].pid)
         return True, f"Started (PID {_PROCS[name].pid})"
     return False, "Invalid action"
-
-
-def _write_text(path: Path, text: str) -> None:
-    """Replace a file atomically, keeping the previous version as <name>.bak."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists() and path != PID_FILE:
-        shutil.copy2(path, path.with_name(path.name + ".bak"))
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
-
-
-def _caddy_blocks(text: str) -> list[tuple[int, int, int, str]]:
-    """Top-level ':port { ... }' blocks as (start, end, port, body)."""
-    blocks = []
-    depth, start, port, body_start, offset = 0, 0, None, 0, 0
-    for line in text.splitlines(keepends=True):
-        code = re.sub(r'`[^`]*`|"(?:\\.|[^"\\])*"', '""', line)
-        code = re.sub(r"(^|\s)#.*", "", code)
-        if depth == 0:
-            head = re.match(r"\s*(?:http://)?:(\d+)\s*\{\s*$", code)
-            if head:
-                start, port, body_start = offset, int(head.group(1)), offset + len(line)
-        depth += len(re.findall(r"(?<!\S)\{(?!\S)", code)) - len(re.findall(r"(?<!\S)\}(?!\S)", code))
-        if depth == 0 and port is not None:
-            blocks.append((start, offset + len(line), port, text[body_start:offset]))
-            port = None
-        offset += len(line)
-    return blocks
-
-
-def _unquote(value: str) -> str:
-    value = value.strip()
-    if len(value) > 1 and value[0] == value[-1] == "`":
-        return value[1:-1]
-    if len(value) > 1 and value[0] == value[-1] == '"':
-        return value[1:-1].replace('\\"', '"')
-    return value
-
-
-def _quote(path: str) -> str:
-    if "\n" in path or "\r" in path:
-        raise ValueError("Folder path cannot contain line breaks")
-    if "`" not in path:
-        return f"`{path}`"
-    return '"' + path.replace('"', '\\"') + '"'
 
 
 def parse_caddyfile() -> dict[int, str]:
     if not CADDYFILE.exists():
         return {}
+    text = CADDYFILE.read_text(encoding="utf-8")
     blocks: dict[int, str] = {}
-    for _, _, port, body in _caddy_blocks(CADDYFILE.read_text(encoding="utf-8")):
-        root_m = re.search(r"^\s*root\s+\*\s+(.+)$", body, re.MULTILINE)
+    for match in re.finditer(r":(\d+)\s*\{([^}]*)\}", text, re.DOTALL):
+        port = int(match.group(1))
+        root_m = re.search(r"^\s*root\s+\*\s+(.+)$", match.group(2), re.MULTILINE)
         if root_m:
-            blocks[port] = _unquote(root_m.group(1))
+            blocks[port] = root_m.group(1).strip()
     return blocks
 
 
-def _site_block(port: int, root: str) -> str:
-    return (f":{port} {{\n\tbind 127.0.0.1\n\troot * {_quote(root)}\n"
-            "\tfile_server\n\tencode gzip\n}\n")
-
-
 def write_caddyfile(port_roots: dict[int, str]) -> None:
-    """Make the static sites match port_roots, leaving all other text as the user wrote it."""
-    if CADDYFILE.exists():
-        text = CADDYFILE.read_text(encoding="utf-8")
-    else:
-        text = "{\n\tauto_https off\n\tadmin off\n}\n"
-    current = parse_caddyfile()
-    for start, end, port, _ in reversed(_caddy_blocks(text)):
-        if port not in current:
-            continue  # not a static site of ours (for example a custom proxy)
-        if port not in port_roots:
-            text = text[:start] + text[end:].lstrip("\n")
-        elif port_roots[port] != current[port] or re.search(
-                r"root\s+\*\s+(?![`\"])\S+[ \t]+\S", text[start:end]):  # unquoted path with spaces
-            line = f"root * {_quote(port_roots[port])}"
-            block = re.sub(r"root\s+\*\s+.+", lambda _: line, text[start:end], count=1)
-            text = text[:start] + block + text[end:]
-    for port in sorted(set(port_roots) - set(current)):
-        text = text.rstrip("\n") + "\n\n" + _site_block(port, port_roots[port])
-    _write_text(CADDYFILE, text.rstrip("\n") + "\n")
-
-
-def _split_cf_config(text: str) -> tuple[list[str], list[list[str]], list[str]]:
-    """Split config.yml into (lines up to 'ingress:', one line list per rule, lines after)."""
-    lines = text.splitlines()
-    head_end = next((i for i, l in enumerate(lines) if re.match(r"ingress:\s*(\[\s*\])?\s*(#.*)?$", l)), None)
-    if head_end is None:
-        return lines, [], []
-    head = lines[:head_end] + ["ingress:"]
-    rules: list[list[str]] = []
-    pending: list[str] = []
-    indent = None
-    i = head_end + 1
-    while i < len(lines):
-        line = lines[i]
-        stripped = line.strip()
-        depth = len(line) - len(line.lstrip(" "))
-        if not stripped or stripped.startswith("#"):
-            pending.append(line)
-        elif stripped.startswith("- ") and (indent is None or depth == indent):
-            indent = depth
-            rules.append(pending + [line])
-            pending = []
-        elif indent is not None and depth > indent:
-            rules[-1].extend(pending + [line])
-            pending = []
-        else:
-            break
-        i += 1
-    return head, rules, pending + lines[i:]
-
-
-def _rule_fields(rule: list[str]) -> dict:
-    """The rule's own keys; nested settings such as originRequest are ignored."""
-    fields: dict = {}
-    key_indent = None
-    for line in rule:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        if key_indent is None:
-            if not stripped.startswith("- "):
-                continue
-            key_indent = line.index("- ") + 2
-            stripped = stripped[2:].strip()
-        elif len(line) - len(line.lstrip(" ")) != key_indent:
-            continue
-        if ":" in stripped:
-            key, value = stripped.split(":", 1)
-            fields[key.strip()] = _unquote(value.strip().strip("'"))
-    return fields
+    lines = ["{", "\tauto_https off", "\tadmin off", "}", ""]
+    for port in sorted(port_roots):
+        root = port_roots[port]
+        lines.extend(
+            [
+                f":{port} {{",
+                "\tbind 127.0.0.1",
+                f"\troot * {root}",
+                "\tfile_server",
+                "\tencode gzip",
+                "\theader {",
+                "\t\tX-Content-Type-Options nosniff",
+                "\t\tX-Frame-Options SAMEORIGIN",
+                "\t\tReferrer-Policy strict-origin-when-cross-origin",
+                "\t\t-Server",
+                "\t}",
+                "}",
+                "",
+            ]
+        )
+    CADDYFILE.write_text("\n".join(lines), encoding="utf-8")
 
 
 def parse_cf_config() -> dict:
     if not CF_CONFIG.exists():
         return {"tunnel": "", "credentials_file": "", "ingress": []}
-    head, rules, tail = _split_cf_config(CF_CONFIG.read_text(encoding="utf-8"))
-    top: dict[str, str] = {}
-    for line in head + tail:
-        m = re.match(r"(tunnel|credentials-file):\s*(.+?)\s*$", line)
-        if m:
-            top[m.group(1)] = m.group(2).strip("'\"")
-    return {
-        "tunnel": top.get("tunnel", ""),
-        "credentials_file": top.get("credentials-file", ""),
-        "ingress": [_rule_fields(r) for r in rules],
-    }
+    lines = CF_CONFIG.read_text(encoding="utf-8").splitlines()
+    tunnel, cred_file = "", ""
+    ingress: list[dict] = []
+    in_ingress = False
+    current: dict | None = None
+
+    for raw in lines:
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("tunnel:"):
+            tunnel = stripped.split(":", 1)[1].strip()
+        elif stripped.startswith("credentials-file:"):
+            cred_file = stripped.split(":", 1)[1].strip()
+        elif stripped == "ingress:":
+            in_ingress = True
+        elif in_ingress:
+            if stripped.startswith("- "):
+                if current:
+                    ingress.append(current)
+                current = {}
+                rest = stripped[2:].strip()
+                if ":" in rest:
+                    k, v = rest.split(":", 1)
+                    current[k.strip()] = v.strip()
+            elif current is not None and ":" in stripped:
+                k, v = stripped.split(":", 1)
+                current[k.strip()] = v.strip()
+    if current:
+        ingress.append(current)
+    return {"tunnel": tunnel, "credentials_file": cred_file, "ingress": ingress}
 
 
 def write_cf_config(tunnel: str, cred_file: str, routes: list[dict]) -> None:
-    """Make the hostname rules match routes, keeping other settings and per-rule options."""
-    text = CF_CONFIG.read_text(encoding="utf-8") if CF_CONFIG.exists() else ""
-    head, rules, tail = _split_cf_config(text)
-    values = {"tunnel": tunnel, "credentials-file": cred_file}
-    for key, value in values.items():
-        line = f"{key}: {value}"
-        for part in (head, tail):
-            at = next((i for i, l in enumerate(part) if l.startswith(f"{key}:")), None)
-            if at is not None:
-                if part[at][len(key) + 1:].strip().strip("'\"") != value:
-                    part[at] = line
-                break
-        else:
-            where = head.index("ingress:") if "ingress:" in head else len(head)
-            head.insert(where, line)
-    if "ingress:" not in head:
-        head += ["", "ingress:"]
-
-    wanted = [r for r in routes if "hostname" in r]
-    hosts = {r["hostname"] for r in wanted}
-    old_hosts = set()
-    kept, catch_all = [], []
-    for rule in rules:
-        host = _rule_fields(rule).get("hostname")
-        if not host:
-            catch_all.append(rule)
-        elif host in hosts:
-            kept.append(rule)
-            old_hosts.add(host)
-    indent = "  "
-    if rules:
-        first = next(l for l in rules[0] if l.strip().startswith("- "))
-        indent = first[: len(first) - len(first.lstrip(" "))]
-    added = [
-        [f"{indent}- hostname: {r['hostname']}", f"{indent}  service: {r['service']}"]
-        for r in wanted if r["hostname"] not in old_hosts
-    ]
-    catch_all = catch_all or [[f"{indent}- service: http_status:404"]]
-    body = [line for rule in kept + added + catch_all for line in rule]
-    _write_text(CF_CONFIG, "\n".join(head + body + tail).rstrip("\n") + "\n")
+    lines = [f"tunnel: {tunnel}", f"credentials-file: {cred_file}", "", "ingress:"]
+    for r in routes:
+        if "hostname" in r:
+            lines.append(f"  - hostname: {r['hostname']}")
+            lines.append(f"    service: {r['service']}")
+    lines.append("  - service: http_status:404")
+    lines.append("")
+    CF_CONFIG.write_text("\n".join(lines), encoding="utf-8")
 
 
 def next_free_port(port_roots: dict[int, str], ingress: list[dict]) -> int:
@@ -909,97 +702,6 @@ def get_state() -> dict:
     }
 
 
-def is_apex_domain(hostname: str) -> bool:
-    """True for example.com or example.co.in, False for blog.example.com."""
-    labels = hostname.strip().lower().rstrip(".").split(".")
-    if len(labels) == 3 and len(labels[2]) == 2:
-        return labels[1] in ("co", "com", "net", "org", "gov", "edu", "ac")
-    return len(labels) == 2
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-def _resolves(hostname: str) -> bool:
-    try:
-        socket.getaddrinfo(hostname, 443)
-        return True
-    except (OSError, UnicodeError):
-        return False
-
-
-def _https_probe(hostname: str) -> tuple[int, dict, str]:
-    """GET https://hostname without following redirects: (status, headers, start of body)."""
-    opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=_ssl_context()))
-    req = urllib.request.Request(f"https://{hostname}/", headers={"User-Agent": "ZeroPort/1.0"})
-    try:
-        resp = opener.open(req, timeout=10)
-    except urllib.error.HTTPError as error:
-        resp = error
-    with resp:
-        headers = {k.lower(): v for k, v in resp.headers.items()}
-        return resp.code, headers, resp.read(2048).decode("utf-8", errors="replace")
-
-
-def check_domain(hostname: str) -> tuple[str, str]:
-    """What a visitor gets right now, as (level, message); level is ok, warn or bad.
-
-    Cloudflare hides the CNAME behind proxied records, so this cannot prove
-    that the record points at this computer's tunnel.
-    """
-    if not _resolves(hostname):
-        if not _resolves("cloudflare.com"):
-            return "warn", "Cannot check (no internet)"
-        return "bad", "No DNS record"
-    try:
-        status, headers, body = _https_probe(hostname)
-    except Exception as exc:
-        reason = getattr(exc, "reason", exc)
-        if isinstance(reason, ssl.SSLError):
-            return "warn", "DNS found, HTTPS certificate problem"
-        return "warn", "DNS found, site not reachable"
-    if "cf-ray" not in headers:
-        return "bad", "DNS points outside Cloudflare"
-    if status == 530:
-        if "1033" in body:
-            return "bad", "DNS found, tunnel not connected"
-        return "bad", "Cloudflare cannot reach the target (530)"
-    if status in (502, 503, 504):
-        return "warn", f"DNS found, app not responding ({status})"
-    if status >= 500:
-        return "warn", f"DNS found, site error ({status})"
-    return "ok", "Live through Cloudflare"
-
-
-def wrong_record(output: str, hostname: str) -> str | None:
-    """The record cloudflared reports, if it is not the hostname that was asked for."""
-    match = re.search(r"Added CNAME (\S+) which", output)
-    if match and match.group(1).rstrip(".").lower() != hostname:
-        return match.group(1).rstrip(".")
-    return None
-
-
-def _route_dns(cf_bin: str, tunnel: str, hostname: str) -> tuple[bool, str]:
-    code, out, err = run_cmd([cf_bin, "tunnel", "route", "dns", tunnel, hostname])
-    wrong = wrong_record(f"{out}\n{err}", hostname)
-    if wrong:
-        return False, (
-            f"cloudflared created {wrong} instead, because its login covers a different domain. "
-            f"Delete that record and add the CNAME for {hostname} by hand (see the DNS setup guide).")
-    return code == 0, out or err
-
-
-def create_dns_record(hostname: str) -> tuple[bool, str]:
-    cf_bin = find_binary("cloudflared")
-    tunnel = parse_cf_config()["tunnel"]
-    if not cf_bin or not tunnel:
-        return False, "Finish the tunnel setup first."
-    ok, message = _route_dns(cf_bin, tunnel, hostname)
-    return ok, message or f"DNS record created for {hostname}"
-
-
 def add_domain(
     hostname: str,
     mode: str,
@@ -1045,16 +747,11 @@ def add_domain(
         if port is None:
             port = next_free_port(caddy_ports, cf["ingress"])
             caddy_ports[port] = str(folder_path)
-            previous = CADDYFILE.read_text(encoding="utf-8") if CADDYFILE.exists() else None
             write_caddyfile(caddy_ports)
             caddy_bin = find_binary("caddy")
             if caddy_bin:
                 code, _, err = run_cmd([caddy_bin, "validate", "--config", str(CADDYFILE), "--adapter", "caddyfile"])
                 if code != 0:
-                    if previous is None:
-                        CADDYFILE.unlink(missing_ok=True)
-                    else:
-                        CADDYFILE.write_text(previous, encoding="utf-8")
                     return False, {"error": f"Caddyfile validation failed: {err}"}
             service_action("caddy", "restart")
     else:
@@ -1082,8 +779,8 @@ def add_domain(
     dns_results = []
     if cf_bin:
         for h in new_hosts:
-            ok, message = _route_dns(cf_bin, cf["tunnel"], h)
-            dns_results.append({"hostname": h, "ok": ok, "message": message})
+            code, out, err = run_cmd([cf_bin, "tunnel", "route", "dns", cf["tunnel"], h])
+            dns_results.append({"hostname": h, "ok": code == 0, "message": out or err})
 
     return True, {
         "port": port,

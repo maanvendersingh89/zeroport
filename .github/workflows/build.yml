@@ -1,115 +1,63 @@
 name: Build ZeroPort installers
-
 on:
   workflow_dispatch:
   push:
     tags:
       - 'v*'
-
 permissions:
   contents: read
-
 jobs:
   macos:
-    name: macOS ${{ matrix.arch }}
-    runs-on: ${{ matrix.runner }}
-
     strategy:
       fail-fast: false
       matrix:
         include:
-          - arch: arm64
-            runner: macos-15
-          - arch: x64
-            runner: macos-15-intel
-
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           architecture: ${{ matrix.arch }}
-
-      - name: Build ZeroPort
+      - name: Build application
         run: bash build-macos.sh
-
-      - name: Create DMG
+      - name: Create disk image
         run: |
           mkdir -p dmg-root
           cp -R dist/ZeroPort.app dmg-root/
           ln -s /Applications dmg-root/Applications
-          hdiutil create \
-            -volname ZeroPort \
-            -srcfolder dmg-root \
-            -ov \
-            -format UDZO \
-            ZeroPort-macOS-${{ matrix.arch }}.dmg
-
-      - uses: actions/upload-artifact@v7
+          hdiutil create -volname ZeroPort -srcfolder dmg-root -ov -format UDZO ZeroPort-macOS-${{ matrix.arch }}.dmg
+      - uses: actions/upload-artifact@v4
         with:
           name: ZeroPort-macOS-${{ matrix.arch }}
-          path: ZeroPort-macOS-${{ matrix.arch }}.dmg
+          path: '*.dmg'
           if-no-files-found: error
-
   windows:
-    name: Windows x64
     runs-on: windows-latest
-
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           architecture: x64
-
-      - name: Build ZeroPort
+      - name: Build application
         shell: cmd
         run: call build-windows-exe.bat
-
       - name: Install Inno Setup
         shell: powershell
         run: choco install innosetup -y --no-progress
-
       - name: Create installer
         shell: powershell
         run: |
           $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          $options = @()
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            $options += "/DAppVersion=$($env:GITHUB_REF_NAME -replace '^v', '')"
-          }
-          & $compiler @options packaging\ZeroPort.iss
+          & $compiler packaging\ZeroPort.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v4
         with:
           name: ZeroPort-Windows-x64-Setup
           path: installer/ZeroPort-Windows-x64-Setup.exe
           if-no-files-found: error
-
-  release:
-    name: Draft GitHub release
-    if: github.ref_type == 'tag'
-    needs: [macos, windows]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          path: dist
-          merge-multiple: true
-
-      - name: Create draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "$GITHUB_REF_NAME" dist/*
-          --repo "$GITHUB_REPOSITORY"
-          --title "ZeroPort $GITHUB_REF_NAME"
-          --generate-notes
-          --verify-tag
-          --draft
